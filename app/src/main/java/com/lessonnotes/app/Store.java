@@ -20,19 +20,40 @@ final class Store {
         String title = "";
         long createdAt;
         int durationSec;
+        /** For a recorded or imported lesson, its transcript. For an exam review, the combined source material. */
         String transcript = "";
         String notes = "";
-        /** Cloud mode: path of the recording until it has been transcribed, and the server's job ID. */
-        String audioPath = "";
-        String jobId = "";
+        String subject = "";
+        /** "lesson", "import", "combined" (merged notes) or "review" (exam review). */
+        String kind = "lesson";
+        double costUsd;
+        /** Saved quiz, flashcards and Ask chat, each as a JSON array string. */
+        String quiz = "";
+        String cards = "";
+        String chat = "";
+        int quizBest = -1;
+
+        boolean isReview() { return "review".equals(kind); }
+        /** Built from several lessons rather than one recording. */
+        boolean isMulti() { return isReview() || "combined".equals(kind); }
+
+        String date() {
+            return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(createdAt));
+        }
 
         String meta() {
-            String when = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(createdAt));
-            if (durationSec <= 0) return when;
-            int min = Math.max(1, Math.round(durationSec / 60f));
-            return when + "  ·  " + min + " min";
+            StringBuilder sb = new StringBuilder();
+            if (!subject.isEmpty()) sb.append(subject).append("  ·  ");
+            if (isReview()) sb.append("Exam review  ·  ");
+            else if ("combined".equals(kind)) sb.append("Combined notes  ·  ");
+            sb.append(date());
+            if (durationSec > 0) sb.append("  ·  ").append(Math.max(1, Math.round(durationSec / 60f))).append(" min");
+            if (costUsd > 0) sb.append("  ·  ").append(Ui.money(costUsd));
+            return sb.toString();
         }
     }
+
+    interface Edit { void apply(Lesson l); }
 
     private Store() {}
 
@@ -43,17 +64,19 @@ final class Store {
     }
 
     static Lesson create(Context c, String transcript, int durationSec) {
-        return create(c, transcript, "", durationSec);
+        return create(c, null, transcript, durationSec, "", "lesson");
     }
 
-    static Lesson create(Context c, String transcript, String audioPath, int durationSec) {
+    static synchronized Lesson create(Context c, String title, String transcript, int durationSec, String subject, String kind) {
         Lesson l = new Lesson();
-        l.audioPath = audioPath;
         l.createdAt = System.currentTimeMillis();
         l.id = Long.toString(l.createdAt);
-        l.title = "Lesson, " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date(l.createdAt));
+        while (new File(dir(c), l.id + ".json").exists()) l.id = Long.toString(Long.parseLong(l.id) + 1);
+        l.title = title != null ? title : "Lesson, " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date(l.createdAt));
         l.transcript = transcript;
         l.durationSec = durationSec;
+        l.subject = subject == null ? "" : subject;
+        l.kind = kind;
         save(c, l);
         return l;
     }
@@ -67,16 +90,35 @@ final class Store {
             o.put("durationSec", l.durationSec);
             o.put("transcript", l.transcript);
             o.put("notes", l.notes);
-            o.put("audioPath", l.audioPath);
-            o.put("jobId", l.jobId);
+            o.put("subject", l.subject);
+            o.put("kind", l.kind);
+            o.put("costUsd", l.costUsd);
+            o.put("quiz", l.quiz);
+            o.put("cards", l.cards);
+            o.put("chat", l.chat);
+            o.put("quizBest", l.quizBest);
             File tmp = new File(dir(c), l.id + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 out.write(o.toString().getBytes(StandardCharsets.UTF_8));
+                out.getFD().sync();
             }
             if (!tmp.renameTo(new File(dir(c), l.id + ".json"))) throw new java.io.IOException("rename failed");
         } catch (Exception e) {
             throw new RuntimeException("Could not save the lesson", e);
         }
+    }
+
+    /** Loads, changes and saves a lesson in one step. Returns the updated lesson, or null if it no longer exists. */
+    static synchronized Lesson update(Context c, String id, Edit edit) {
+        Lesson l = load(c, id);
+        if (l == null) return null;
+        edit.apply(l);
+        save(c, l);
+        return l;
+    }
+
+    static void addCost(Context c, String id, double usd) {
+        if (usd > 0) update(c, id, l -> l.costUsd += usd);
     }
 
     static synchronized Lesson load(Context c, String id) {
@@ -97,8 +139,6 @@ final class Store {
     }
 
     static synchronized void delete(Context c, String id) {
-        Lesson l = load(c, id);
-        if (l != null && !l.audioPath.isEmpty()) new File(l.audioPath).delete();
         new File(dir(c), id + ".json").delete();
     }
 
@@ -112,8 +152,13 @@ final class Store {
             l.durationSec = o.optInt("durationSec");
             l.transcript = o.optString("transcript");
             l.notes = o.optString("notes");
-            l.audioPath = o.optString("audioPath");
-            l.jobId = o.optString("jobId");
+            l.subject = o.optString("subject");
+            l.kind = o.optString("kind", "lesson");
+            l.costUsd = o.optDouble("costUsd", 0);
+            l.quiz = o.optString("quiz");
+            l.cards = o.optString("cards");
+            l.chat = o.optString("chat");
+            l.quizBest = o.optInt("quizBest", -1);
             return l;
         } catch (Exception e) {
             return null;

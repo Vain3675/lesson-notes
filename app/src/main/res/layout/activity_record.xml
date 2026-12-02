@@ -6,34 +6,70 @@
     android:paddingLeft="20dp"
     android:paddingRight="20dp">
 
-    <TextView
-        android:id="@+id/back"
-        style="@style/Link"
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginLeft="-10dp"
         android:layout_marginTop="8dp"
-        android:text="Cancel" />
+        android:layout_marginRight="-10dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/back"
+            style="@style/Link"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Lessons" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/discard"
+            style="@style/Link"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Discard"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/subject"
+        style="@style/Chip"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginRight="0dp" />
 
     <TextView
         android:id="@+id/timer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
         android:fontFamily="serif"
         android:gravity="center"
         android:text="00:00"
         android:textColor="@color/ink"
-        android:textSize="56sp" />
+        android:textSize="52sp" />
 
     <TextView
         android:id="@+id/status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:paddingBottom="12dp"
-        android:text="Tap the microphone to start"
         android:textColor="@color/ink_soft"
         android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/hints"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingTop="2dp"
+        android:paddingBottom="8dp"
+        android:textColor="@color/accent_dark"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 
     <ScrollView
         android:id="@+id/scroll"
@@ -47,28 +83,70 @@
             android:id="@+id/transcript"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="What is said in the lesson appears here as it is heard."
+            android:hint="What is said in the lesson appears here as it is heard.\n\nRecording keeps going if you lock your phone, open another app or look at other lessons. Stop it with the red button."
             android:lineSpacingExtra="5dp"
             android:padding="16dp"
             android:textColor="@color/ink"
             android:textColorHint="@color/ink_soft"
+            android:textIsSelectable="true"
             android:textSize="16sp" />
     </ScrollView>
 
+    <LinearLayout
+        android:id="@+id/controls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/pause"
+            style="@style/SecondaryButton"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:text="Pause"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/mark"
+            style="@style/SecondaryButton"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_marginLeft="8dp"
+            android:layout_marginRight="8dp"
+            android:layout_weight="1"
+            android:text="★ Important"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/catchUp"
+            style="@style/SecondaryButton"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:text="Catch me up"
+            android:textSize="14sp" />
+    </LinearLayout>
+
     <ImageButton
-        android:id="@+id/mic"
-        android:layout_width="84dp"
-        android:layout_height="84dp"
+        android:id="@+id/main"
+        android:layout_width="80dp"
+        android:layout_height="80dp"
         android:layout_gravity="center_horizontal"
-        android:layout_marginTop="18dp"
+        android:layout_marginTop="14dp"
         android:background="@drawable/circle_accent"
-        android:contentDescription="Start or pause recording"
+        android:contentDescription="Start or stop recording"
         android:src="@drawable/ic_mic" />
 
-    <Button
-        android:id="@+id/finish"
-        style="@style/SecondaryButton"
-        android:layout_marginTop="16dp"
-        android:layout_marginBottom="18dp"
-        android:text="Finish and make notes" />
+    <TextView
+        android:id="@+id/mainLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="14dp"
+        android:gravity="center"
+        android:textColor="@color/ink_soft"
+        android:textSize="13sp" />
 </LinearLayout>

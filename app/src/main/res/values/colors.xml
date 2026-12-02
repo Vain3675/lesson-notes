@@ -7,6 +7,10 @@
     <color name="line">#E2D9C8</color>
     <color name="accent">#C2452D</color>
     <color name="accent_dark">#9C3521</color>
+    <color name="accent_light">#F3DCD3</color>
     <color name="green">#2F6B4F</color>
+    <color name="green_light">#DCEEE3</color>
+    <color name="highlight">#FBE28F</color>
+    <color name="mark">#F6C9BD</color>
     <color name="white">#FFFFFF</color>
 </resources>

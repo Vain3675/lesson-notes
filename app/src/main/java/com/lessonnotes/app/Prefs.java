@@ -6,8 +6,12 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
+import org.json.JSONArray;
+
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -18,7 +22,7 @@ import javax.crypto.spec.GCMParameterSpec;
 final class Prefs {
     static final String[] MODEL_NAMES = {"Claude Sonnet 5.5 (balanced)", "Claude Opus 5.5 (most thorough)", "Claude Haiku 5.5 (fastest, cheapest)", "Other model ID"};
     static final String[] MODEL_IDS = {"claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"};
-    static final String[] STYLES = {"Detailed notes", "Short summary", "Study guide with practice questions", "Flashcards"};
+    static final String[] STYLES = {"Detailed notes", "Short summary", "Study guide", "Cornell notes"};
 
     private static final String ALIAS = "lesson_notes_api_key";
 
@@ -40,36 +44,58 @@ final class Prefs {
     static String language(Context c) { return sp(c).getString("language", ""); }
     static void setLanguage(Context c, String v) { sp(c).edit().putString("language", v).apply(); }
 
-    static boolean hasApiKey(Context c) { return sp(c).contains("key"); }
-
-    /** Server address: the one typed in Settings, otherwise the one built into the app. */
-    static String serverUrl(Context c) {
-        String v = sp(c).getString("server", "").trim();
-        if (v.isEmpty()) v = BuildConfig.SERVER_URL.trim();
-        while (v.endsWith("/")) v = v.substring(0, v.length() - 1);
-        return v;
-    }
-    static String serverOverride(Context c) { return sp(c).getString("server", ""); }
-    static void setServerUrl(Context c, String v) { sp(c).edit().putString("server", v).apply(); }
-
-    /** Cloud mode: recordings go to the server. Used unless the person entered their own Claude key. */
-    static boolean cloud(Context c) { return !hasApiKey(c) && !serverUrl(c).isEmpty(); }
-
-    /** True when notes can be made one way or the other. */
-    static boolean ready(Context c) { return hasApiKey(c) || !serverUrl(c).isEmpty(); }
-
-    /** Random ID that identifies this install to the server for usage limits. */
-    static synchronized String deviceId(Context c) {
-        String id = sp(c).getString("device", null);
-        if (id == null) {
-            id = java.util.UUID.randomUUID().toString();
-            sp(c).edit().putString("device", id).apply();
-        }
-        return id;
-    }
-
     static boolean consentShown(Context c) { return sp(c).getBoolean("consent", false); }
     static void setConsentShown(Context c) { sp(c).edit().putBoolean("consent", true).apply(); }
+
+    static boolean askedNotifications(Context c) { return sp(c).getBoolean("askedNotif", false); }
+    static void setAskedNotifications(Context c) { sp(c).edit().putBoolean("askedNotif", true).apply(); }
+
+    // ---- subjects ----
+
+    static List<String> subjects(Context c) {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(sp(c).getString("subjects", "[]"));
+            for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static void setSubjects(Context c, List<String> list) {
+        sp(c).edit().putString("subjects", new JSONArray(list).toString()).apply();
+    }
+
+    static void addSubject(Context c, String s) {
+        List<String> list = subjects(c);
+        if (!s.isEmpty() && !list.contains(s)) {
+            list.add(s);
+            setSubjects(c, list);
+        }
+    }
+
+    static void removeSubject(Context c, String s) {
+        List<String> list = subjects(c);
+        list.remove(s);
+        setSubjects(c, list);
+        sp(c).edit().remove("instr:" + s).apply();
+        if (s.equals(lastSubject(c))) setLastSubject(c, "");
+    }
+
+    /** The student's standing instructions for Claude for a subject, e.g. "always include formulas". */
+    static String instructions(Context c, String subject) {
+        return subject == null || subject.isEmpty() ? "" : sp(c).getString("instr:" + subject, "");
+    }
+    static void setInstructions(Context c, String subject, String text) {
+        sp(c).edit().putString("instr:" + subject, text).apply();
+    }
+
+    static String lastSubject(Context c) { return sp(c).getString("lastSubject", ""); }
+    static void setLastSubject(Context c, String s) { sp(c).edit().putString("lastSubject", s).apply(); }
+
+    // ---- API key ----
+
+    static boolean hasApiKey(Context c) { return sp(c).contains("key"); }
 
     static void setApiKey(Context c, String key) throws Exception {
         if (key.isEmpty()) {

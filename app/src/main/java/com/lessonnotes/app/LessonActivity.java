@@ -8,16 +8,25 @@ import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class LessonActivity extends Activity {
     private String id;
     private Store.Lesson lesson;
     private boolean showTranscript;
+    private RecBar recBar;
+    private String renderedNotes;
+    private final Runnable onNotes = this::reload;
 
     private TextView title, meta, notes, tabNotes, tabTranscript, busyText;
     private EditText transcript;
-    private View notesScroll, busy, spinner;
+    private ScrollView notesScroll;
+    private View busy, spinner;
     private Button retry;
 
     @Override
@@ -25,11 +34,12 @@ public class LessonActivity extends Activity {
         super.onCreate(b);
         setContentView(R.layout.activity_lesson);
         id = getIntent().getStringExtra("id");
-        lesson = Store.load(this, id);
+        lesson = id == null ? null : Store.load(this, id);
         if (lesson == null) {
             finish();
             return;
         }
+        recBar = new RecBar(this);
         title = findViewById(R.id.title);
         meta = findViewById(R.id.meta);
         notes = findViewById(R.id.notes);
@@ -42,19 +52,29 @@ public class LessonActivity extends Activity {
         busyText = findViewById(R.id.busyText);
         retry = findViewById(R.id.retry);
 
-        transcript.setText(lesson.transcript);
+        transcript.setText(Highlights.highlight(this, lesson.transcript));
+        tabTranscript.setText(lesson.isMulti() ? "Sources" : "Transcript");
         if (b != null) showTranscript = b.getBoolean("showTranscript");
 
         findViewById(R.id.back).setOnClickListener(v -> finish());
         findViewById(R.id.share).setOnClickListener(v -> share());
-        findViewById(R.id.redo).setOnClickListener(v -> chooseStyle());
-        findViewById(R.id.delete).setOnClickListener(v -> confirmDelete());
+        findViewById(R.id.more).setOnClickListener(v -> moreMenu());
         title.setOnClickListener(v -> rename());
-        tabNotes.setOnClickListener(v -> { showTranscript = false; render(); });
-        tabTranscript.setOnClickListener(v -> { showTranscript = true; render(); });
+        findViewById(R.id.actAsk).setOnClickListener(v -> openTool(AskActivity.class));
+        findViewById(R.id.actQuiz).setOnClickListener(v -> openTool(QuizActivity.class));
+        findViewById(R.id.actCards).setOnClickListener(v -> openTool(FlashcardsActivity.class));
+        findViewById(R.id.actPdf).setOnClickListener(v -> exportPdf());
+        findViewById(R.id.actRedo).setOnClickListener(v -> chooseStyle());
+        tabNotes.setOnClickListener(v -> {
+            showTranscript = false;
+            render();
+        });
+        tabTranscript.setOnClickListener(v -> {
+            showTranscript = true;
+            render();
+        });
         retry.setOnClickListener(v -> {
-            if (Prefs.ready(this)) generate(Prefs.style(this));
-            else startActivity(new Intent(this, SettingsActivity.class));
+            if (Ui.requireKey(this)) generate(Prefs.style(this));
         });
 
         if (b == null && getIntent().getBooleanExtra("generate", false)) NotesJob.start(this, id, Prefs.style(this));
@@ -70,7 +90,8 @@ public class LessonActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (lesson == null) return;
-        NotesJob.setListener(this::reload);
+        recBar.resume();
+        NotesJob.setListener(onNotes);
         reload();
     }
 
@@ -78,19 +99,19 @@ public class LessonActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if (lesson == null) return;
-        NotesJob.setListener(null);
+        recBar.pause();
+        NotesJob.clearListener(onNotes);
         saveTranscript();
     }
 
-    /** Writes transcript edits to disk, on top of the latest saved copy so finished notes are not overwritten. */
+    /** Saves transcript edits on top of the latest saved copy so finished notes are not overwritten. */
     private void saveTranscript() {
-        if (NotesJob.isRunning(id)) return; // the job is updating this lesson
+        if (NotesJob.isRunning(id)) return;
         String edited = transcript.getText().toString();
-        Store.Lesson latest = Store.load(this, id);
-        if (latest == null || edited.equals(latest.transcript)) return;
-        latest.transcript = edited;
-        Store.save(this, latest);
-        lesson = latest;
+        Store.Lesson latest = Store.update(this, id, l -> {
+            if (!edited.equals(l.transcript)) l.transcript = edited;
+        });
+        if (latest != null) lesson = latest;
     }
 
     private void reload() {
@@ -99,9 +120,6 @@ public class LessonActivity extends Activity {
             finish();
             return;
         }
-        // Show a transcript that arrived from the server, unless the person has typed over it.
-        String shown = transcript.getText().toString();
-        if (shown.equals(lesson.transcript) && !latest.transcript.equals(shown)) transcript.setText(latest.transcript);
         lesson = latest;
         render();
     }
@@ -113,8 +131,10 @@ public class LessonActivity extends Activity {
         tabTranscript.setTextColor(getColor(showTranscript ? R.color.accent : R.color.ink_soft));
 
         boolean running = NotesJob.isRunning(id);
+        String partial = NotesJob.partial(id);
         String error = NotesJob.error(id);
-        boolean overlay = !showTranscript && (running || error != null || lesson.notes.isEmpty());
+        boolean streaming = running && !partial.isEmpty();
+        boolean overlay = !showTranscript && !streaming && (running || error != null || lesson.notes.isEmpty());
 
         transcript.setVisibility(showTranscript ? View.VISIBLE : View.GONE);
         notesScroll.setVisibility(!showTranscript && !overlay ? View.VISIBLE : View.GONE);
@@ -127,13 +147,18 @@ public class LessonActivity extends Activity {
                 busyText.setText(NotesJob.stage(id));
             } else if (error != null) {
                 busyText.setText(error);
-                retry.setText(Prefs.ready(this) ? "Try again" : "Open Settings");
+                retry.setText("Try again");
             } else {
                 busyText.setText("No notes yet for this lesson.");
-                retry.setText(Prefs.ready(this) ? "Make notes" : "Open Settings");
+                retry.setText("Make notes");
             }
         } else if (!showTranscript) {
-            notes.setText(Markdown.render(lesson.notes, getResources().getDisplayMetrics().density));
+            String text = streaming ? partial : lesson.notes;
+            if (!text.equals(renderedNotes)) {
+                renderedNotes = text;
+                notes.setText(Markdown.render(this, text));
+                if (streaming) notesScroll.post(() -> notesScroll.fullScroll(View.FOCUS_DOWN));
+            }
         }
     }
 
@@ -141,14 +166,39 @@ public class LessonActivity extends Activity {
         saveTranscript();
         NotesJob.start(this, id, style);
         showTranscript = false;
+        renderedNotes = null;
         render();
+    }
+
+    private void openTool(Class<?> cls) {
+        if (NotesJob.isRunning(id)) {
+            Toast.makeText(this, "Wait for the notes to finish first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        saveTranscript();
+        if (!Ui.requireKey(this)) return;
+        startActivity(new Intent(this, cls).putExtra("id", id));
+    }
+
+    private void exportPdf() {
+        if (lesson.notes.trim().isEmpty()) {
+            Toast.makeText(this, "Make the notes first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        PdfExport.print(this, lesson.title, lesson.meta(), lesson.notes);
     }
 
     private void chooseStyle() {
         if (NotesJob.isRunning(id)) return;
+        if (lesson.isMulti()) {
+            if (Ui.requireKey(this)) generate(0);
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Rewrite the notes as")
-                .setItems(Prefs.STYLES, (d, which) -> generate(which))
+                .setItems(Prefs.STYLES, (d, which) -> {
+                    if (Ui.requireKey(this)) generate(which);
+                })
                 .show();
     }
 
@@ -163,23 +213,62 @@ public class LessonActivity extends Activity {
         startActivity(Intent.createChooser(send, useNotes ? "Share notes" : "Share transcript"));
     }
 
+    private void moreMenu() {
+        new AlertDialog.Builder(this)
+                .setItems(new String[]{"Rename", "Change subject", "Delete lesson"}, (d, which) -> {
+                    if (which == 0) rename();
+                    else if (which == 1) chooseSubject();
+                    else confirmDelete();
+                })
+                .show();
+    }
+
+    private void chooseSubject() {
+        List<String> items = new ArrayList<>();
+        items.add("No subject");
+        items.addAll(Prefs.subjects(this));
+        items.add("New subject…");
+        new AlertDialog.Builder(this)
+                .setTitle("Subject")
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    if (which == items.size() - 1) {
+                        EditText name = Ui.field(this, "Subject name, e.g. Biology", false);
+                        new AlertDialog.Builder(this)
+                                .setTitle("New subject")
+                                .setView(Ui.form(this, name))
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Add", (d2, w2) -> {
+                                    String s = name.getText().toString().trim();
+                                    if (s.isEmpty()) return;
+                                    Prefs.addSubject(this, s);
+                                    setSubject(s);
+                                })
+                                .show();
+                    } else {
+                        setSubject(which == 0 ? "" : items.get(which));
+                    }
+                })
+                .show();
+    }
+
+    private void setSubject(String s) {
+        Store.update(this, id, l -> l.subject = s);
+        reload();
+    }
+
     private void rename() {
-        EditText input = new EditText(this);
+        EditText input = Ui.field(this, "Lesson title", false);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setText(lesson.title);
         input.setSelectAllOnFocus(true);
-        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
-        input.setPadding(pad, pad, pad, pad);
         new AlertDialog.Builder(this)
                 .setTitle("Lesson title")
-                .setView(input)
+                .setView(Ui.form(this, input))
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", (d, w) -> {
                     String t = input.getText().toString().trim();
-                    Store.Lesson latest = Store.load(this, id);
-                    if (t.isEmpty() || latest == null) return;
-                    latest.title = t;
-                    Store.save(this, latest);
+                    if (t.isEmpty()) return;
+                    Store.update(this, id, l -> l.title = t);
                     reload();
                 })
                 .show();
@@ -187,11 +276,13 @@ public class LessonActivity extends Activity {
 
     private void confirmDelete() {
         new AlertDialog.Builder(this)
-                .setMessage("Delete this lesson, its transcript and its notes?")
+                .setMessage("Delete this lesson with its transcript, notes, quiz and flashcards?")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Delete", (d, w) -> {
                     Store.delete(this, id);
                     lesson = null;
+                    NotesJob.clearListener(onNotes);
+                    recBar.pause();
                     finish();
                 })
                 .show();

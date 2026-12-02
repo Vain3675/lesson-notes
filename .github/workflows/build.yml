@@ -9,51 +9,8 @@ permissions:
   contents: write
 
 jobs:
-  # Tests the server and, once the Cloudflare secret is set, deploys it.
-  server:
-    runs-on: ubuntu-latest
-    outputs:
-      url: ${{ steps.deploy.outputs.url }}
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Test server
-        working-directory: server
-        run: npm test
-      - name: Deploy server
-        id: deploy
-        if: env.CLOUDFLARE_API_TOKEN != ''
-        working-directory: server
-        env:
-          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          ASSEMBLYAI_API_KEY: ${{ secrets.ASSEMBLYAI_API_KEY }}
-        run: |
-          if [ -n "$CF_ACCOUNT_ID" ]; then export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID"; fi
-          npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
-          url=$(grep -o 'https://[A-Za-z0-9.-]*workers\.dev' deploy.log | head -1)
-          if [ -z "$url" ]; then echo "Could not find the server address in the deploy output"; exit 1; fi
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          node -e '
-            const out = {};
-            for (const k of ["ANTHROPIC_API_KEY", "ASSEMBLYAI_API_KEY"]) if (process.env[k]) out[k] = process.env[k];
-            require("fs").writeFileSync("secrets.json", JSON.stringify(out));
-            console.log("Provider keys set:", Object.keys(out).join(", ") || "none");
-          '
-          npx --yes wrangler@4 secret bulk secrets.json
-          rm -f secrets.json
-          echo "Server deployed at $url" >> "$GITHUB_STEP_SUMMARY"
-
   build:
-    needs: server
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    env:
-      SERVER_URL: ${{ needs.server.outputs.url || vars.SERVER_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -63,7 +20,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build debug APK
         run: |
-          echo "Server address built into the app: ${SERVER_URL:-none}"
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk LessonNotes.apk

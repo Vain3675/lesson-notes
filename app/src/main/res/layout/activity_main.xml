@@ -6,13 +6,15 @@
     android:paddingLeft="20dp"
     android:paddingRight="20dp">
 
+    <TextView android:id="@+id/recBar" style="@style/RecBar" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingTop="18dp"
-        android:paddingBottom="10dp">
+        android:paddingTop="14dp"
+        android:paddingBottom="8dp">
 
         <TextView
             style="@style/Title"
@@ -36,10 +38,35 @@
         android:layout_marginBottom="10dp"
         android:background="@drawable/card"
         android:padding="14dp"
-        android:text="Add a server address or your own Claude API key in Settings before making notes."
+        android:text="Add your Claude API key in Settings so Claude can write your notes."
         android:textColor="@color/accent_dark"
         android:textSize="14sp"
         android:visibility="gone" />
+
+    <EditText
+        android:id="@+id/search"
+        style="@style/Field"
+        android:hint="Search lessons"
+        android:imeOptions="actionSearch"
+        android:importantForAutofill="no"
+        android:inputType="text"
+        android:maxLines="1"
+        android:paddingTop="11dp"
+        android:paddingBottom="11dp"
+        android:textSize="15sp" />
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/chips"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -53,7 +80,7 @@
             android:clipToPadding="false"
             android:divider="@android:color/transparent"
             android:dividerHeight="10dp"
-            android:paddingTop="6dp"
+            android:paddingTop="10dp"
             android:paddingBottom="12dp"
             android:scrollbars="none" />
 
@@ -65,7 +92,6 @@
             android:gravity="center"
             android:lineSpacingExtra="4dp"
             android:padding="24dp"
-            android:text="No lessons yet.\nRecord one and Claude will write the notes."
             android:textColor="@color/ink_soft"
             android:textSize="16sp" />
     </FrameLayout>
@@ -75,10 +101,31 @@
         style="@style/PrimaryButton"
         android:text="Record a lesson" />
 
-    <Button
-        android:id="@+id/paste"
-        style="@style/SecondaryButton"
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:layout_marginBottom="18dp"
-        android:text="Make notes from pasted text" />
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/importBtn"
+            style="@style/SecondaryButton"
+            android:layout_width="0dp"
+            android:layout_height="50dp"
+            android:layout_marginRight="5dp"
+            android:layout_weight="1"
+            android:text="Import transcript"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/review"
+            style="@style/SecondaryButton"
+            android:layout_width="0dp"
+            android:layout_height="50dp"
+            android:layout_marginLeft="5dp"
+            android:layout_weight="1"
+            android:text="Combine notes"
+            android:textSize="15sp" />
+    </LinearLayout>
 </LinearLayout>

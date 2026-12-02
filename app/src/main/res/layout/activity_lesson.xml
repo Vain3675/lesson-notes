@@ -6,11 +6,13 @@
     android:paddingLeft="20dp"
     android:paddingRight="20dp">
 
+    <TextView android:id="@+id/recBar" style="@style/RecBar" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginLeft="-10dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="4dp"
         android:layout_marginRight="-10dp"
         android:orientation="horizontal">
 
@@ -34,18 +36,11 @@
             android:text="Share" />
 
         <TextView
-            android:id="@+id/redo"
+            android:id="@+id/more"
             style="@style/Link"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Rewrite" />
-
-        <TextView
-            android:id="@+id/delete"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Delete" />
+            android:text="More" />
     </LinearLayout>
 
     <TextView
@@ -63,11 +58,30 @@
         android:textColor="@color/ink_soft"
         android:textSize="13sp" />
 
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView android:id="@+id/actAsk" style="@style/Chip" android:text="Ask" />
+            <TextView android:id="@+id/actQuiz" style="@style/Chip" android:text="Quiz" />
+            <TextView android:id="@+id/actCards" style="@style/Chip" android:text="Flashcards" />
+            <TextView android:id="@+id/actPdf" style="@style/Chip" android:text="Export PDF" />
+            <TextView android:id="@+id/actRedo" style="@style/Chip" android:text="Rewrite notes" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginLeft="-10dp"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="4dp"
         android:orientation="horizontal">
 
         <TextView

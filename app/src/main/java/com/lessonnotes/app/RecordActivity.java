@@ -3,71 +3,52 @@ package com.lessonnotes.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.view.View;
-import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.File;
 import java.util.ArrayList;
-import java.util.Locale;
+import java.util.List;
 
-/**
- * The recording screen. It works in one of two ways:
- *
- * Cloud mode: RecordService records audio in the background and the server transcribes it afterwards.
- * Own-key mode: the phone's speech recogniser builds the transcript live. The recogniser stops after
- * each pause in speech, so it is restarted in a loop, and it only runs while this screen is visible.
- */
-public class RecordActivity extends Activity implements RecognitionListener {
+/** The recording screen: a window onto LiveTranscribeService, which keeps recording when this screen is closed. */
+public class RecordActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private boolean cloud;
-
-    // Cloud mode
-    private long startRequestedAt;
-
-    // Own-key mode
-    private final StringBuilder transcript = new StringBuilder();
-    private String partial = "";
-    private SpeechRecognizer recognizer;
-    private boolean recording;
-    private boolean muted;
-    private long elapsedMs;
-    private long startedAt;
-
-    private TextView timerView, statusView, transcriptView;
+    private TextView timerView, statusView, hintsView, transcriptView, subjectView, mainLabel, discardView;
     private ScrollView scroll;
-    private ImageButton mic;
+    private ImageButton mainButton;
+    private Button pauseButton;
+    private View controls;
+    private String subject;
+    private long startRequestedAt;
+    private int shownLength = -1;
+    private final Runnable onChange = this::refresh;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            handler.removeCallbacks(this);
-            if (cloud) syncWithService();
-            long s = totalMs() / 1000;
-            timerView.setText(s >= 3600
-                    ? String.format(Locale.US, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60)
-                    : String.format(Locale.US, "%02d:%02d", s / 60, s % 60));
-            if (cloud || recording) handler.postDelayed(this, 500);
+            timerView.setText(RecBar.clock(LiveTranscribeService.elapsedMs()));
+            if (startRequestedAt != 0 && !LiveTranscribeService.isRunning()
+                    && SystemClock.elapsedRealtime() - startRequestedAt > 5000) {
+                startRequestedAt = 0;
+                refresh();
+            }
+            handler.postDelayed(this, 500);
         }
     };
-    private final Runnable listen = this::startListening;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -75,129 +56,136 @@ public class RecordActivity extends Activity implements RecognitionListener {
         setContentView(R.layout.activity_record);
         timerView = findViewById(R.id.timer);
         statusView = findViewById(R.id.status);
+        hintsView = findViewById(R.id.hints);
         transcriptView = findViewById(R.id.transcript);
+        subjectView = findViewById(R.id.subject);
+        mainLabel = findViewById(R.id.mainLabel);
+        discardView = findViewById(R.id.discard);
         scroll = findViewById(R.id.scroll);
-        mic = findViewById(R.id.mic);
+        mainButton = findViewById(R.id.main);
+        pauseButton = findViewById(R.id.pause);
+        controls = findViewById(R.id.controls);
 
-        cloud = RecordService.isActive() || Prefs.cloud(this);
-        if (cloud) {
-            transcriptView.setHint("Audio is recorded while the timer runs. You can lock the screen or switch apps.\n\n"
-                    + "When you finish, the recording is transcribed and turned into notes.");
-        } else if (b != null) {
-            transcript.append(b.getString("transcript", ""));
-            elapsedMs = b.getLong("elapsed");
-            if (transcript.length() > 0) statusView.setText("Paused");
-        }
-        mic.setOnClickListener(v -> {
-            if (cloud) {
-                if (RecordService.isActive()) RecordService.setPaused(!RecordService.isPaused());
-                else begin();
-                tick.run();
-            } else if (recording) {
-                pause("Paused");
-            } else {
-                begin();
-            }
+        subject = LiveTranscribeService.isRunning() ? LiveTranscribeService.subject() : Prefs.lastSubject(this);
+
+        mainButton.setOnClickListener(v -> {
+            if (LiveTranscribeService.isRunning()) confirmStop();
+            else begin();
         });
-        findViewById(R.id.finish).setOnClickListener(v -> finishLesson());
-        findViewById(R.id.back).setOnClickListener(v -> onBackPressed());
-        if (!cloud) showTranscript();
+        pauseButton.setOnClickListener(v -> LiveTranscribeService.togglePause());
+        findViewById(R.id.mark).setOnClickListener(v -> LiveTranscribeService.markImportant());
+        findViewById(R.id.catchUp).setOnClickListener(v -> catchUp());
+        subjectView.setOnClickListener(v -> chooseSubject());
+        findViewById(R.id.back).setOnClickListener(v -> openLessons());
+        discardView.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setMessage("Discard this recording? Its transcript will be deleted.")
+                .setNegativeButton("Keep recording", null)
+                .setPositiveButton("Discard", (d, w) -> LiveTranscribeService.discard(this))
+                .show());
     }
 
     @Override
-    protected void onStart() {
-        super.onStart();
-        tick.run();
+    protected void onResume() {
+        super.onResume();
+        LiveTranscribeService.setListener(onChange);
+        shownLength = -1;
+        refresh();
+        handler.post(tick);
     }
 
     @Override
-    protected void onSaveInstanceState(Bundle out) {
-        super.onSaveInstanceState(out);
-        if (cloud) return;
-        commitPartial();
-        out.putString("transcript", transcript.toString());
-        out.putLong("elapsed", totalMs());
-    }
-
-    @Override
-    protected void onStop() {
-        super.onStop();
+    protected void onPause() {
+        super.onPause();
+        LiveTranscribeService.clearListener(onChange);
         handler.removeCallbacks(tick);
-        // Live speech recognition only works while the app is on screen. Audio recording carries on.
-        if (!cloud && recording) pause("Paused because the app left the screen. Tap the microphone to continue.");
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        handler.removeCallbacksAndMessages(null);
-        destroyRecognizer();
-        setMuted(false);
     }
 
     @Override
     public void onBackPressed() {
-        if (cloud) {
-            if (!RecordService.isActive()) {
-                finish();
-                return;
-            }
-            new AlertDialog.Builder(this)
-                    .setMessage("Recording continues in the background if you leave this screen.")
-                    .setPositiveButton("Leave", (d, w) -> finish())
-                    .setNegativeButton("Discard recording", (d, w) -> {
-                        RecordService.discard();
-                        finish();
-                    })
-                    .setNeutralButton("Stay", null)
-                    .show();
-            return;
-        }
-        commitPartial();
-        if (transcript.length() == 0) {
-            finish();
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setMessage("Discard this recording?")
-                .setNegativeButton("Keep", null)
-                .setPositiveButton("Discard", (d, w) -> finish())
-                .show();
+        openLessons();
     }
 
-    private long totalMs() {
-        if (cloud) return RecordService.elapsedMs();
-        return elapsedMs + (recording ? SystemClock.elapsedRealtime() - startedAt : 0);
+    /** Leaves this screen without touching the recording. */
+    private void openLessons() {
+        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        finish();
     }
 
-    // ---- start / pause / finish ----
+    private void refresh() {
+        boolean running = LiveTranscribeService.isRunning();
+        boolean paused = LiveTranscribeService.isPaused();
+        if (running) startRequestedAt = 0;
+
+        subjectView.setText("Subject: " + (subject.isEmpty() ? "None" : subject) + "  ▾");
+        controls.setVisibility(running ? View.VISIBLE : View.GONE);
+        discardView.setVisibility(running ? View.VISIBLE : View.GONE);
+        mainButton.setImageResource(running ? R.drawable.ic_stop : R.drawable.ic_mic);
+        mainLabel.setText(running ? "Tap to stop and make notes" : "Tap to start recording");
+        pauseButton.setText(paused ? "Resume" : "Pause");
+
+        if (running) statusView.setText(LiveTranscribeService.status());
+        else if (startRequestedAt != 0) statusView.setText("Starting…");
+        else if (LiveTranscribeService.startError != null) statusView.setText(LiveTranscribeService.startError);
+        else statusView.setText("Keeps recording with the screen off or in other apps");
+
+        if (!running) {
+            hintsView.setText("");
+            timerView.setText(RecBar.clock(0));
+            return;
+        }
+
+        String committed = LiveTranscribeService.text();
+        String partial = LiveTranscribeService.partialText();
+        int marks = Highlights.markCount(committed);
+        int cues = Highlights.cueCount(committed);
+        List<String> parts = new ArrayList<>();
+        if (marks > 0) parts.add("★ " + marks + " marked");
+        if (cues > 0) parts.add(cues + (cues == 1 ? " test hint heard" : " test hints heard"));
+        hintsView.setText(String.join("   ·   ", parts));
+
+        int length = committed.length() + partial.length();
+        if (length == shownLength) return;
+        shownLength = length;
+        View content = scroll.getChildAt(0);
+        boolean atBottom = content == null || content.getBottom() - (scroll.getHeight() + scroll.getScrollY()) < Ui.dp(this, 80);
+        SpannableStringBuilder sb = new SpannableStringBuilder(committed);
+        Highlights.apply(this, sb);
+        if (!partial.isEmpty()) {
+            if (sb.length() > 0) sb.append(' ');
+            int st = sb.length();
+            sb.append(partial);
+            sb.setSpan(new ForegroundColorSpan(getColor(R.color.ink_soft)), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        transcriptView.setText(sb);
+        if (atBottom) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    // ---- start and stop ----
 
     private void begin() {
+        List<String> needed = new ArrayList<>();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            // The notification permission lets Android show the "Recording lesson" notice; recording works without it.
-            requestPermissions(cloud && Build.VERSION.SDK_INT >= 33
-                    ? new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}
-                    : new String[]{Manifest.permission.RECORD_AUDIO}, 1);
+            needed.add(Manifest.permission.RECORD_AUDIO);
+        }
+        if (Build.VERSION.SDK_INT >= 33 && !Prefs.askedNotifications(this)
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (!needed.isEmpty()) {
+            requestPermissions(needed.toArray(new String[0]), 1);
             return;
         }
         if (!Prefs.consentShown(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("Before you record")
                     .setMessage("Only record people who know they are being recorded and agree to it. "
-                            + "Some schools and places require permission from the teacher or everyone present."
-                            + (cloud ? "\n\nRecordings are sent to the Lesson Notes server to be transcribed and are deleted from this phone afterwards." : ""))
+                            + "Some schools and places require permission from the teacher or everyone present.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("I understand", (d, w) -> {
                         Prefs.setConsentShown(this);
                         begin();
                     })
                     .show();
-            return;
-        }
-        if (cloud) {
-            startRequestedAt = SystemClock.elapsedRealtime();
-            RecordService.start(this);
-            statusView.setText("Starting…");
             return;
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -209,80 +197,20 @@ public class RecordActivity extends Activity implements RecognitionListener {
                     .show();
             return;
         }
-        recording = true;
-        startedAt = SystemClock.elapsedRealtime();
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        mic.setImageResource(R.drawable.ic_pause);
-        statusView.setText("Listening…");
-        setMuted(true);
-        tick.run();
-        startListening();
-    }
-
-    /** Cloud mode: make the button and status line match what the service is doing. */
-    private void syncWithService() {
-        if (RecordService.isActive()) {
-            startRequestedAt = 0;
-            boolean paused = RecordService.isPaused();
-            mic.setImageResource(paused ? R.drawable.ic_mic : R.drawable.ic_pause);
-            statusView.setText(paused ? "Paused" : "Recording…");
-        } else if (startRequestedAt != 0) {
-            if (SystemClock.elapsedRealtime() - startRequestedAt > 4000) {
-                startRequestedAt = 0;
-                statusView.setText("Recording could not start. Another app may be using the microphone.");
-            }
-        } else {
-            mic.setImageResource(R.drawable.ic_mic);
-            if (statusView.getText().toString().equals("Recording…") || statusView.getText().toString().equals("Paused")) {
-                statusView.setText("Tap the microphone to start");
-            }
-        }
-    }
-
-    private void pause(String status) {
-        if (recording) elapsedMs += SystemClock.elapsedRealtime() - startedAt;
-        recording = false;
-        handler.removeCallbacks(listen);
-        destroyRecognizer();
-        commitPartial();
-        setMuted(false);
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        mic.setImageResource(R.drawable.ic_mic);
-        statusView.setText(status);
-        showTranscript();
-        tick.run();
-    }
-
-    private void finishLesson() {
-        Store.Lesson l;
-        if (cloud) {
-            if (!RecordService.isActive()) {
-                Toast.makeText(this, "Nothing has been recorded yet.", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            File audio = RecordService.finish();
-            if (audio == null) {
-                Toast.makeText(this, "The recording was too short to save.", Toast.LENGTH_SHORT).show();
-                tick.run();
-                return;
-            }
-            l = Store.create(this, "", audio.getAbsolutePath(), RecordService.lastDurationSec);
-        } else {
-            if (recording) pause("Paused");
-            commitPartial();
-            String text = transcript.toString().trim();
-            if (text.isEmpty()) {
-                Toast.makeText(this, "Nothing has been recorded yet.", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            l = Store.create(this, text, (int) (elapsedMs / 1000));
-        }
-        startActivity(new Intent(this, LessonActivity.class).putExtra("id", l.id).putExtra("generate", true));
-        finish();
+        if (Draft.recover(this) != null) Toast.makeText(this, "An interrupted recording was saved to your lessons.", Toast.LENGTH_LONG).show();
+        Prefs.setLastSubject(this, subject);
+        shownLength = -1;
+        transcriptView.setText("");
+        LiveTranscribeService.start(this, subject);
+        startRequestedAt = SystemClock.elapsedRealtime();
+        refresh();
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        for (String p : permissions) {
+            if (Manifest.permission.POST_NOTIFICATIONS.equals(p)) Prefs.setAskedNotifications(this);
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             begin();
         } else {
@@ -290,141 +218,106 @@ public class RecordActivity extends Activity implements RecognitionListener {
         }
     }
 
-    // ---- own-key mode: recogniser loop ----
-
-    private void startListening() {
-        if (!recording) return;
-        if (recognizer == null) {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
-            recognizer.setRecognitionListener(this);
-        }
-        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-        i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
-        String lang = Prefs.language(this);
-        if (!lang.isEmpty()) i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
-        try {
-            recognizer.startListening(i);
-        } catch (RuntimeException e) {
-            restart(1000, true);
-        }
+    private void confirmStop() {
+        new AlertDialog.Builder(this)
+                .setMessage("Stop recording and make notes?")
+                .setNegativeButton("Keep recording", null)
+                .setPositiveButton("Stop", (d, w) -> {
+                    String id = LiveTranscribeService.finish(this);
+                    if (id == null) {
+                        Toast.makeText(this, "Nothing was transcribed, so there is nothing to make notes from.", Toast.LENGTH_LONG).show();
+                        refresh();
+                        return;
+                    }
+                    startActivity(new Intent(this, LessonActivity.class).putExtra("id", id).putExtra("generate", true));
+                    finish();
+                })
+                .show();
     }
 
-    private void restart(long delayMs, boolean fresh) {
-        if (!recording) return;
-        if (fresh) destroyRecognizer();
-        handler.removeCallbacks(listen);
-        handler.postDelayed(listen, delayMs);
+    // ---- subject ----
+
+    private void chooseSubject() {
+        List<String> subjects = Prefs.subjects(this);
+        List<String> items = new ArrayList<>();
+        items.add("No subject");
+        items.addAll(subjects);
+        items.add("New subject…");
+        new AlertDialog.Builder(this)
+                .setTitle("Subject")
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    if (which == items.size() - 1) {
+                        newSubject();
+                    } else {
+                        setSubject(which == 0 ? "" : items.get(which));
+                    }
+                })
+                .show();
     }
 
-    private void destroyRecognizer() {
-        if (recognizer != null) {
+    private void newSubject() {
+        EditText name = Ui.field(this, "Subject name, e.g. Biology", false);
+        new AlertDialog.Builder(this)
+                .setTitle("New subject")
+                .setView(Ui.form(this, name))
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Add", (d, w) -> {
+                    String s = name.getText().toString().trim();
+                    if (s.isEmpty()) return;
+                    Prefs.addSubject(this, s);
+                    setSubject(s);
+                })
+                .show();
+    }
+
+    private void setSubject(String s) {
+        subject = s;
+        Prefs.setLastSubject(this, s);
+        LiveTranscribeService.setSubject(s);
+        refresh();
+    }
+
+    // ---- catch me up ----
+
+    private void catchUp() {
+        if (!Ui.requireKey(this)) return;
+        String all = (LiveTranscribeService.text() + " " + LiveTranscribeService.partialText()).trim();
+        String[] words = all.isEmpty() ? new String[0] : all.split("\\s+");
+        if (words.length < 30) {
+            Toast.makeText(this, "Not enough has been said yet to catch you up.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        StringBuilder recent = new StringBuilder();
+        for (int i = Math.max(0, words.length - 900); i < words.length; i++) recent.append(words[i]).append(' ');
+
+        TextView body = new TextView(this);
+        body.setTextSize(16);
+        body.setTextColor(getColor(R.color.ink));
+        body.setLineSpacing(0, 1.2f);
+        body.setPadding(Ui.dp(this, 24), Ui.dp(this, 8), Ui.dp(this, 24), 0);
+        body.setText("Reading the last few minutes…");
+        ScrollView sv = new ScrollView(this);
+        sv.addView(body);
+        new AlertDialog.Builder(this)
+                .setTitle("While you were away")
+                .setView(sv)
+                .setPositiveButton("Back to class", null)
+                .show();
+
+        String key = Prefs.apiKey(this);
+        String model = Prefs.model(this);
+        String transcript = recent.toString().trim();
+        Bg.run(() -> {
             try {
-                recognizer.cancel();
-                recognizer.destroy();
-            } catch (RuntimeException ignored) {
+                ClaudeClient.Result r = ClaudeClient.send(key, model, ClaudeClient.request(model, 1200, Prompts.catchUp(),
+                        ClaudeClient.userMessage("<recent_transcript>\n" + transcript + "\n</recent_transcript>")), null);
+                Bg.ui(() -> {
+                    LiveTranscribeService.addCost(r.cost);
+                    body.setText(Markdown.render(this, r.text));
+                });
+            } catch (Exception e) {
+                Bg.ui(() -> body.setText(Ui.errorText(e)));
             }
-            recognizer = null;
-        }
+        });
     }
-
-    /** The recogniser beeps every time it restarts; silence that while recording. */
-    private void setMuted(boolean mute) {
-        if (mute == muted) return;
-        try {
-            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, mute ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, 0);
-            muted = mute;
-        } catch (RuntimeException ignored) {
-        }
-    }
-
-    private static String first(Bundle b) {
-        if (b == null) return "";
-        ArrayList<String> list = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        return list == null || list.isEmpty() || list.get(0) == null ? "" : list.get(0).trim();
-    }
-
-    private void commitPartial() {
-        append(partial);
-        partial = "";
-    }
-
-    private void append(String text) {
-        if (text.isEmpty()) return;
-        if (transcript.length() > 0) transcript.append(' ');
-        transcript.append(text);
-    }
-
-    private void showTranscript() {
-        SpannableStringBuilder sb = new SpannableStringBuilder(transcript);
-        if (!partial.isEmpty()) {
-            if (sb.length() > 0) sb.append(' ');
-            int st = sb.length();
-            sb.append(partial);
-            sb.setSpan(new ForegroundColorSpan(getColor(R.color.ink_soft)), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        transcriptView.setText(sb);
-        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
-    }
-
-    @Override
-    public void onResults(Bundle results) {
-        if (!recording) return;
-        String text = first(results);
-        partial = "";
-        append(text);
-        showTranscript();
-        statusView.setText("Listening…");
-        restart(50, false);
-    }
-
-    @Override
-    public void onPartialResults(Bundle results) {
-        if (!recording) return;
-        String text = first(results);
-        if (!text.isEmpty()) {
-            partial = text;
-            showTranscript();
-        }
-    }
-
-    @Override
-    public void onError(int error) {
-        if (!recording) return;
-        // Keep whatever was heard before the error rather than losing it.
-        commitPartial();
-        showTranscript();
-        switch (error) {
-            case SpeechRecognizer.ERROR_NO_MATCH:
-            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
-                statusView.setText("Listening…");
-                restart(50, false);
-                break;
-            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
-                pause("Microphone permission is needed to record.");
-                break;
-            case SpeechRecognizer.ERROR_NETWORK:
-            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
-            case SpeechRecognizer.ERROR_SERVER:
-                statusView.setText("Speech recognition lost its connection. Retrying…");
-                restart(2000, true);
-                break;
-            case 12: // ERROR_LANGUAGE_NOT_SUPPORTED
-            case 13: // ERROR_LANGUAGE_UNAVAILABLE
-                pause("That lesson language is not available on this phone. Change it in Settings.");
-                break;
-            default:
-                restart(500, true);
-        }
-    }
-
-    @Override public void onReadyForSpeech(Bundle params) {}
-    @Override public void onBeginningOfSpeech() {}
-    @Override public void onRmsChanged(float rmsdB) {}
-    @Override public void onBufferReceived(byte[] buffer) {}
-    @Override public void onEndOfSpeech() {}
-    @Override public void onEvent(int eventType, Bundle params) {}
 }
