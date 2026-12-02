@@ -1,68 +1,177 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:orientation="vertical"
+    android:paddingLeft="20dp"
+    android:paddingRight="20dp">
+    <TextView android:id="@+id/recBar" style="@style/RecBar" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingLeft="20dp"
-        android:paddingRight="20dp"
-        android:paddingBottom="24dp">
+    <LinearLayout style="@style/TopBar">
 
-        <TextView android:id="@+id/recBar" style="@style/RecBar" />
+        <ImageButton
+            android:id="@+id/back"
+            style="@style/IconButton"
+            android:contentDescription="Back"
+            android:src="@drawable/ic_back" />
 
         <LinearLayout
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="-10dp"
-            android:layout_marginTop="4dp"
-            android:layout_marginRight="-10dp"
-            android:orientation="horizontal">
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingLeft="4dp">
 
             <TextView
-                android:id="@+id/back"
-                style="@style/Link"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Back" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                android:fontFamily="sans-serif-medium"
+                android:text="Quiz"
+                android:textColor="@color/ink"
+                android:textSize="17sp" />
 
             <TextView
-                android:id="@+id/newQuiz"
-                style="@style/Link"
-                android:layout_width="wrap_content"
+                android:id="@+id/lessonTitle"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="New questions" />
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/ink_soft"
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <TextView
-            style="@style/Title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Quiz"
-            android:textSize="24sp" />
+        <ImageButton
+            android:id="@+id/newQuiz"
+            style="@style/IconButton"
+            android:contentDescription="New questions"
+            android:src="@drawable/ic_refresh" />
+    </LinearLayout>
 
-        <TextView
-            android:id="@+id/lessonTitle"
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ScrollView
+            android:id="@+id/play"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="@color/ink_soft"
-            android:textSize="14sp" />
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="20dp">
+
+                <ProgressBar
+                    android:id="@+id/bar"
+                    style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="6dp"
+                    android:layout_marginTop="8dp"
+                    android:progressTint="@color/accent"
+                    android:progressBackgroundTint="@color/line" />
+
+                <TextView
+                    android:id="@+id/progress"
+                    style="@style/Label"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp" />
+
+                <TextView
+                    android:id="@+id/question"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="@color/ink"
+                    android:textSize="20sp" />
+
+                <LinearLayout
+                    android:id="@+id/options"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/explanation"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:background="@drawable/banner"
+                    android:lineSpacingExtra="3dp"
+                    android:padding="14dp"
+                    android:textColor="@color/ink"
+                    android:textSize="15sp"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/next"
+                    style="@style/PrimaryButton"
+                    android:layout_marginTop="16dp"
+                    android:text="Next question"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </ScrollView>
+
+        <LinearLayout
+            android:id="@+id/done"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/score"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-light"
+                android:textColor="@color/ink"
+                android:textSize="64sp" />
+
+            <TextView
+                android:id="@+id/scoreText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:textColor="@color/ink"
+                android:textSize="17sp" />
+
+            <TextView
+                android:id="@+id/best"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/ink_soft"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/retake"
+                style="@style/PrimaryButton"
+                android:layout_marginTop="32dp"
+                android:text="Retake quiz" />
+
+            <Button
+                android:id="@+id/newQs"
+                style="@style/SecondaryButton"
+                android:layout_marginTop="10dp"
+                android:text="New questions" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/busy"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="60dp"
+            android:layout_height="match_parent"
             android:gravity="center"
             android:orientation="vertical"
+            android:padding="24dp"
             android:visibility="gone">
 
             <ProgressBar
@@ -84,108 +193,10 @@
                 android:id="@+id/retry"
                 style="@style/PrimaryButton"
                 android:layout_width="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="18dp"
                 android:paddingLeft="28dp"
                 android:paddingRight="28dp"
                 android:text="Try again" />
         </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/play"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/progress"
-                style="@style/Label"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
-
-            <TextView
-                android:id="@+id/question"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:fontFamily="serif"
-                android:lineSpacingExtra="3dp"
-                android:textColor="@color/ink"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:id="@+id/options"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:orientation="vertical" />
-
-            <TextView
-                android:id="@+id/explanation"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:lineSpacingExtra="3dp"
-                android:textColor="@color/ink"
-                android:textSize="15sp"
-                android:visibility="gone" />
-
-            <Button
-                android:id="@+id/next"
-                style="@style/PrimaryButton"
-                android:layout_marginTop="16dp"
-                android:text="Next question"
-                android:visibility="gone" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/done"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="40dp"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/score"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="serif"
-                android:textColor="@color/ink"
-                android:textSize="48sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/scoreText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center"
-                android:textColor="@color/ink"
-                android:textSize="17sp" />
-
-            <TextView
-                android:id="@+id/best"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textColor="@color/ink_soft"
-                android:textSize="14sp" />
-
-            <Button
-                android:id="@+id/retake"
-                style="@style/PrimaryButton"
-                android:layout_marginTop="28dp"
-                android:text="Retake quiz" />
-
-            <Button
-                android:id="@+id/newQs"
-                style="@style/SecondaryButton"
-                android:layout_marginTop="10dp"
-                android:text="New questions" />
-        </LinearLayout>
-    </LinearLayout>
-</ScrollView>
+    </FrameLayout>
+</LinearLayout>

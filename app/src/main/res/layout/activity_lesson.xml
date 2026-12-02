@@ -8,39 +8,30 @@
 
     <TextView android:id="@+id/recBar" style="@style/RecBar" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginLeft="-10dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginRight="-10dp"
-        android:orientation="horizontal">
+    <LinearLayout style="@style/TopBar">
 
-        <TextView
+        <ImageButton
             android:id="@+id/back"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Back" />
+            style="@style/IconButton"
+            android:contentDescription="Back"
+            android:src="@drawable/ic_back" />
 
         <View
             android:layout_width="0dp"
             android:layout_height="1dp"
             android:layout_weight="1" />
 
-        <TextView
+        <ImageButton
             android:id="@+id/share"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Share" />
+            style="@style/IconButton"
+            android:contentDescription="Share"
+            android:src="@drawable/ic_share" />
 
-        <TextView
+        <ImageButton
             android:id="@+id/more"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="More" />
+            style="@style/IconButton"
+            android:contentDescription="More options"
+            android:src="@drawable/ic_more" />
     </LinearLayout>
 
     <TextView
@@ -54,14 +45,14 @@
         android:id="@+id/meta"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="4dp"
         android:textColor="@color/ink_soft"
         android:textSize="13sp" />
 
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="14dp"
         android:scrollbars="none">
 
         <LinearLayout
@@ -69,39 +60,47 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
-            <TextView android:id="@+id/actAsk" style="@style/Chip" android:text="Ask" />
-            <TextView android:id="@+id/actQuiz" style="@style/Chip" android:text="Quiz" />
-            <TextView android:id="@+id/actCards" style="@style/Chip" android:text="Flashcards" />
-            <TextView android:id="@+id/actPdf" style="@style/Chip" android:text="Export PDF" />
-            <TextView android:id="@+id/actRedo" style="@style/Chip" android:text="Rewrite notes" />
+            <TextView android:id="@+id/actAsk" style="@style/ActionChip" android:drawableLeft="@drawable/ic_chat" android:text="Ask" />
+            <TextView android:id="@+id/actQuiz" style="@style/ActionChip" android:drawableLeft="@drawable/ic_quiz" android:text="Quiz" />
+            <TextView android:id="@+id/actCards" style="@style/ActionChip" android:drawableLeft="@drawable/ic_cards" android:text="Flashcards" />
+            <TextView android:id="@+id/actPdf" style="@style/ActionChip" android:drawableLeft="@drawable/ic_download" android:text="PDF" />
+            <TextView android:id="@+id/actRedo" style="@style/ActionChip" android:drawableLeft="@drawable/ic_refresh" android:text="Rewrite" />
         </LinearLayout>
     </HorizontalScrollView>
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginLeft="-10dp"
-        android:layout_marginTop="4dp"
-        android:orientation="horizontal">
+        android:layout_height="44dp"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/segmented"
+        android:orientation="horizontal"
+        android:padding="3dp">
 
         <TextView
             android:id="@+id/tabNotes"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Notes" />
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:text="Notes"
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/tabTranscript"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Transcript" />
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:text="Transcript"
+            android:textSize="14sp" />
     </LinearLayout>
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:layout_marginTop="12dp"
         android:layout_marginBottom="18dp"
         android:layout_weight="1"
         android:background="@drawable/card">
@@ -115,8 +114,8 @@
                 android:id="@+id/notes"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:lineSpacingExtra="5dp"
-                android:padding="18dp"
+                android:lineSpacingExtra="6dp"
+                android:padding="20dp"
                 android:textColor="@color/ink"
                 android:textIsSelectable="true"
                 android:textSize="16sp" />
@@ -131,7 +130,7 @@
             android:hint="Transcript"
             android:inputType="textMultiLine|textCapSentences"
             android:lineSpacingExtra="5dp"
-            android:padding="18dp"
+            android:padding="20dp"
             android:textColor="@color/ink"
             android:textSize="16sp"
             android:visibility="gone" />
@@ -142,7 +141,7 @@
             android:layout_height="match_parent"
             android:gravity="center"
             android:orientation="vertical"
-            android:padding="24dp"
+            android:padding="28dp"
             android:visibility="gone">
 
             <ProgressBar
@@ -164,7 +163,7 @@
                 android:id="@+id/retry"
                 style="@style/PrimaryButton"
                 android:layout_width="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="18dp"
                 android:paddingLeft="28dp"
                 android:paddingRight="28dp"
                 android:text="Try again" />

@@ -1,16 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="paper">#F6F1E7</color>
-    <color name="card">#FFFDF8</color>
-    <color name="ink">#1F2A2E</color>
-    <color name="ink_soft">#5E6A6E</color>
-    <color name="line">#E2D9C8</color>
-    <color name="accent">#C2452D</color>
-    <color name="accent_dark">#9C3521</color>
-    <color name="accent_light">#F3DCD3</color>
-    <color name="green">#2F6B4F</color>
-    <color name="green_light">#DCEEE3</color>
-    <color name="highlight">#FBE28F</color>
-    <color name="mark">#F6C9BD</color>
+    <color name="paper">#F5F5F8</color>
+    <color name="card">#FFFFFF</color>
+    <color name="ink">#16181D</color>
+    <color name="ink_soft">#6B7080</color>
+    <color name="line">#E7E8EE</color>
+    <color name="tonal">#EFEFF4</color>
+    <color name="accent">#4F46E5</color>
+    <color name="accent_dark">#3730A3</color>
+    <color name="accent_light">#EEEDFD</color>
+    <color name="rec">#E5484D</color>
+    <color name="rec_dark">#B4282D</color>
+    <color name="rec_light">#FDECEC</color>
+    <color name="green">#15803D</color>
+    <color name="green_light">#E7F6EC</color>
+    <color name="highlight">#FFE38A</color>
+    <color name="mark">#FFD3D3</color>
     <color name="white">#FFFFFF</color>
 </resources>

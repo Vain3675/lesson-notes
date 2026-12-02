@@ -41,6 +41,34 @@ final class Store {
             return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(createdAt));
         }
 
+        /** Date, length and cost, without the subject (shown separately in the list). */
+        String shortMeta() {
+            StringBuilder sb = new StringBuilder();
+            if (isReview()) sb.append("Exam review  ·  ");
+            else if ("combined".equals(kind)) sb.append("Combined  ·  ");
+            sb.append(DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date(createdAt)));
+            if (durationSec > 0) sb.append("  ·  ").append(Math.max(1, Math.round(durationSec / 60f))).append(" min");
+            if (costUsd > 0) sb.append("  ·  ").append(Ui.money(costUsd));
+            return sb.toString();
+        }
+
+        /** A line or two of plain text to preview the lesson in the list. */
+        String preview() {
+            String src = notes.isEmpty() ? (isMulti() ? "" : transcript) : notes;
+            StringBuilder sb = new StringBuilder();
+            for (String raw : src.split("\n")) {
+                String line = raw.trim();
+                if (line.isEmpty() || line.startsWith("#") || line.startsWith("---")) continue;
+                line = line.replaceAll("^[-*•]\\s+|^\\d+[.)]\\s+", "").replace("**", "").replace("==", "")
+                        .replace(LiveTranscribeService.MARK, "★").trim();
+                if (line.isEmpty()) continue;
+                if (sb.length() > 0) sb.append(' ');
+                sb.append(line);
+                if (sb.length() > 220) break;
+            }
+            return sb.toString();
+        }
+
         String meta() {
             StringBuilder sb = new StringBuilder();
             if (!subject.isEmpty()) sb.append(subject).append("  ·  ");

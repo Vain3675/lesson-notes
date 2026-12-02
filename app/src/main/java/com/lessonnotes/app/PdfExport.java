@@ -15,7 +15,7 @@ final class PdfExport {
 
     static void print(Activity a, String title, String meta, String markdown) {
         String html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>"
-                + "body{font-family:Georgia,serif;color:#1F2A2E;font-size:12pt;line-height:1.5;margin:0 6mm}"
+                + "body{font-family:Roboto,Helvetica,Arial,sans-serif;color:#1F2A2E;font-size:12pt;line-height:1.5;margin:0 6mm}"
                 + "h1{font-size:21pt;margin:0 0 2pt}.meta{color:#5E6A6E;font-size:10pt;margin-bottom:14pt}"
                 + "h2{font-size:15pt;margin:16pt 0 6pt}h3{font-size:13pt;margin:12pt 0 4pt}h4{font-size:12pt;margin:10pt 0 4pt}"
                 + "mark{background:#FBE28F}ul{padding-left:16pt;margin:4pt 0}li{margin:2pt 0}p{margin:4pt 0}"

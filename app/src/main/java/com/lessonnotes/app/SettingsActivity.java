@@ -23,6 +23,7 @@ public class SettingsActivity extends Activity {
         recBar = new RecBar(this);
 
         EditText apiKey = findViewById(R.id.apiKey);
+        EditText groqKey = findViewById(R.id.groqKey);
         EditText customModel = findViewById(R.id.customModel);
         EditText language = findViewById(R.id.language);
         Spinner model = findViewById(R.id.model);
@@ -34,6 +35,7 @@ public class SettingsActivity extends Activity {
         int custom = Prefs.MODEL_IDS.length;
         if (b == null) {
             apiKey.setText(Prefs.apiKey(this));
+            groqKey.setText(Prefs.groqKey(this));
             language.setText(Prefs.language(this));
             style.setSelection(Prefs.style(this));
             int idx = Arrays.asList(Prefs.MODEL_IDS).indexOf(Prefs.model(this));
@@ -64,6 +66,7 @@ public class SettingsActivity extends Activity {
             }
             try {
                 Prefs.setApiKey(this, apiKey.getText().toString().trim());
+                Prefs.setGroqKey(this, groqKey.getText().toString().trim());
             } catch (Exception e) {
                 Toast.makeText(this, "Could not store the API key securely on this phone.", Toast.LENGTH_LONG).show();
                 return;

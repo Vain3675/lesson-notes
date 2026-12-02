@@ -53,6 +53,7 @@ final class Ui {
         t.setText(text);
         t.setTextSize(14);
         t.setTextColor(c.getColor(selected ? R.color.white : R.color.ink));
+        t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         t.setBackgroundResource(selected ? R.drawable.chip_selected : R.drawable.chip);
         t.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8));
         t.setClickable(true);

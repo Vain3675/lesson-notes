@@ -36,8 +36,7 @@ final class Markdown {
                 }
                 inline(sb, line.substring(level).trim(), hl);
                 sb.setSpan(new RelativeSizeSpan(level <= 1 ? 1.45f : level == 2 ? 1.25f : 1.1f), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                sb.setSpan(new StyleSpan(Typeface.BOLD), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                sb.setSpan(new TypefaceSpan("serif"), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new TypefaceSpan("sans-serif-medium"), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else if (isBullet(line)) {
                 sb.append("•  ");
                 inline(sb, line.substring(2).trim(), hl);

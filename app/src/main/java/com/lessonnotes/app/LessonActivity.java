@@ -127,8 +127,12 @@ public class LessonActivity extends Activity {
     private void render() {
         title.setText(lesson.title);
         meta.setText(lesson.meta());
-        tabNotes.setTextColor(getColor(showTranscript ? R.color.ink_soft : R.color.accent));
-        tabTranscript.setTextColor(getColor(showTranscript ? R.color.accent : R.color.ink_soft));
+        tabNotes.setTextColor(getColor(showTranscript ? R.color.ink_soft : R.color.ink));
+        tabTranscript.setTextColor(getColor(showTranscript ? R.color.ink : R.color.ink_soft));
+        tabNotes.setBackgroundResource(showTranscript ? 0 : R.drawable.segment_on);
+        tabTranscript.setBackgroundResource(showTranscript ? R.drawable.segment_on : 0);
+        tabNotes.setElevation(showTranscript ? 0 : Ui.dp(this, 1));
+        tabTranscript.setElevation(showTranscript ? Ui.dp(this, 1) : 0);
 
         boolean running = NotesJob.isRunning(id);
         String partial = NotesJob.partial(id);

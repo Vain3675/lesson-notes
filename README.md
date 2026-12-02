@@ -7,7 +7,8 @@ An Android note taker for students. It transcribes lessons on the phone and uses
 ## Features
 
 **Recording**
-- Live transcript using the phone's speech recognition, free and on-device or via Google depending on the phone.
+- With a free Groq key, lessons are transcribed by Whisper large-v3: audio is recorded in the background, cut into ~30 second pieces at pauses, and each piece is sent to Groq. Pieces wait on the phone and retry if the connection drops.
+- Without a Groq key, the phone's own speech recognition is used.
 - Keeps recording with the screen off, in other apps, or while you use other parts of this app. A "Recording" notification has Pause and Mark important buttons; a red bar on every screen takes you back.
 - Recording only stops when you press the red stop button.
 - ★ Important button to flag the moment the teacher says something that matters.
@@ -32,7 +33,9 @@ An Android note taker for students. It transcribes lessons on the phone and uses
 
 ## Setup
 
-Install the APK, open Settings, paste a Claude API key from console.anthropic.com, and pick a model. Haiku 5.5 is the cheapest; Sonnet 5.5 is the default.
+Install the APK and open Settings:
+- Claude API key from console.anthropic.com (pay as you go). Haiku 5.5 is the cheapest model; Sonnet 5.5 is the default.
+- Groq API key from console.groq.com (free, no card) for accurate transcription. The free tier allows about 8 hours of audio a day.
 
 ## Building
 

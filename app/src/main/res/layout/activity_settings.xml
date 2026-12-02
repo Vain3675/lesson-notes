@@ -9,117 +9,148 @@
         android:orientation="vertical"
         android:paddingLeft="20dp"
         android:paddingRight="20dp"
-        android:paddingBottom="24dp">
+        android:paddingBottom="28dp">
 
         <TextView android:id="@+id/recBar" style="@style/RecBar" />
 
-        <TextView
-            android:id="@+id/back"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="-10dp"
-            android:layout_marginTop="4dp"
-            android:text="Back" />
+        <LinearLayout style="@style/TopBar">
 
-        <TextView
-            style="@style/Title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Settings" />
+            <ImageButton
+                android:id="@+id/back"
+                style="@style/IconButton"
+                android:contentDescription="Back"
+                android:src="@drawable/ic_back" />
 
-        <TextView
-            style="@style/Label"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:layout_marginBottom="6dp"
-            android:text="Claude API key" />
+            <TextView
+                style="@style/TopTitle"
+                android:text="Settings" />
+        </LinearLayout>
 
-        <EditText
-            android:id="@+id/apiKey"
-            style="@style/Field"
-            android:hint="sk-ant-..."
-            android:importantForAutofill="no"
-            android:inputType="textPassword"
-            android:maxLines="1" />
+        <LinearLayout style="@style/Section">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:lineSpacingExtra="3dp"
-            android:text="Create a key at console.anthropic.com. It is stored encrypted on this phone and sent only to Anthropic. You pay Anthropic directly for what you use."
-            android:textColor="@color/ink_soft"
-            android:textSize="13sp" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="Claude: notes, quizzes and answers"
+                android:textColor="@color/ink"
+                android:textSize="16sp" />
 
-        <TextView
-            style="@style/Label"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:layout_marginBottom="6dp"
-            android:text="Model" />
+            <TextView
+                style="@style/Label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="6dp"
+                android:text="API key" />
 
-        <Spinner
-            android:id="@+id/model"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:background="@drawable/card" />
+            <EditText
+                android:id="@+id/apiKey"
+                style="@style/Field"
+                android:hint="sk-ant-..."
+                android:importantForAutofill="no"
+                android:inputType="textPassword"
+                android:maxLines="1" />
 
-        <EditText
-            android:id="@+id/customModel"
-            style="@style/Field"
-            android:layout_marginTop="8dp"
-            android:hint="Model ID"
-            android:importantForAutofill="no"
-            android:inputType="textNoSuggestions"
-            android:maxLines="1"
-            android:visibility="gone" />
+            <TextView
+                style="@style/Help"
+                android:text="From console.anthropic.com. Stored encrypted on this phone and sent only to Anthropic, who bill you directly." />
 
-        <TextView
-            style="@style/Label"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:layout_marginBottom="6dp"
-            android:text="Notes style" />
+            <TextView
+                style="@style/Label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="6dp"
+                android:text="Model" />
 
-        <Spinner
-            android:id="@+id/style"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:background="@drawable/card" />
+            <Spinner
+                android:id="@+id/model"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:background="@drawable/field" />
 
-        <TextView
-            style="@style/Label"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:layout_marginBottom="6dp"
-            android:text="Lesson language" />
+            <EditText
+                android:id="@+id/customModel"
+                style="@style/Field"
+                android:layout_marginTop="8dp"
+                android:hint="Model ID"
+                android:importantForAutofill="no"
+                android:inputType="textNoSuggestions"
+                android:maxLines="1"
+                android:visibility="gone" />
 
-        <EditText
-            android:id="@+id/language"
-            style="@style/Field"
-            android:hint="Phone default (or a code like en-US, es-ES)"
-            android:importantForAutofill="no"
-            android:inputType="textNoSuggestions"
-            android:maxLines="1" />
+            <TextView
+                style="@style/Label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="6dp"
+                android:text="Notes style" />
+
+            <Spinner
+                android:id="@+id/style"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:background="@drawable/field" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Section">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="Transcription"
+                android:textColor="@color/ink"
+                android:textSize="16sp" />
+
+            <TextView
+                style="@style/Label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="6dp"
+                android:text="Groq API key (free)" />
+
+            <EditText
+                android:id="@+id/groqKey"
+                style="@style/Field"
+                android:hint="gsk_..."
+                android:importantForAutofill="no"
+                android:inputType="textPassword"
+                android:maxLines="1" />
+
+            <TextView
+                style="@style/Help"
+                android:text="Recommended. With a free key from console.groq.com (no card needed), lessons are transcribed by Whisper large-v3: far more accurate, and reliable with the screen off. Audio is sent to Groq in 30-second pieces, about 15 MB of data per hour. Without a key, the phone's built-in speech recognition is used." />
+
+            <TextView
+                style="@style/Label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="6dp"
+                android:text="Lesson language" />
+
+            <EditText
+                android:id="@+id/language"
+                style="@style/Field"
+                android:hint="Automatic (or a code like en, es, fr)"
+                android:importantForAutofill="no"
+                android:inputType="textNoSuggestions"
+                android:maxLines="1" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/spent"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:lineSpacingExtra="3dp"
-            android:textColor="@color/ink_soft"
-            android:textSize="13sp" />
+            style="@style/Help"
+            android:layout_marginTop="16dp" />
 
         <Button
             android:id="@+id/save"
             style="@style/PrimaryButton"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="20dp"
             android:text="Save" />
     </LinearLayout>
 </ScrollView>

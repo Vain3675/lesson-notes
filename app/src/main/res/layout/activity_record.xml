@@ -6,20 +6,13 @@
     android:paddingLeft="20dp"
     android:paddingRight="20dp">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginLeft="-10dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginRight="-10dp"
-        android:orientation="horizontal">
+    <LinearLayout style="@style/TopBar">
 
-        <TextView
+        <ImageButton
             android:id="@+id/back"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Lessons" />
+            style="@style/IconButton"
+            android:contentDescription="Back to lessons"
+            android:src="@drawable/ic_back" />
 
         <View
             android:layout_width="0dp"
@@ -27,49 +20,94 @@
             android:layout_weight="1" />
 
         <TextView
+            android:id="@+id/subject"
+            style="@style/Chip"
+            android:layout_marginRight="0dp" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageButton
             android:id="@+id/discard"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Discard"
-            android:visibility="gone" />
+            style="@style/IconButton"
+            android:contentDescription="Discard recording"
+            android:src="@drawable/ic_delete"
+            android:visibility="invisible" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/subject"
-        style="@style/Chip"
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
-        android:layout_marginRight="0dp" />
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/stateDot"
+            android:layout_width="9dp"
+            android:layout_height="9dp"
+            android:layout_marginRight="8dp"
+            android:background="@drawable/dot_rec"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/state"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/ink_soft"
+            android:textSize="14sp" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/timer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:fontFamily="serif"
+        android:fontFamily="sans-serif-light"
         android:gravity="center"
         android:text="00:00"
         android:textColor="@color/ink"
-        android:textSize="52sp" />
+        android:textSize="60sp" />
+
+    <com.lessonnotes.app.LevelView
+        android:id="@+id/level"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginLeft="24dp"
+        android:layout_marginRight="24dp" />
 
     <TextView
         android:id="@+id/status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
         android:gravity="center"
+        android:lineSpacingExtra="2dp"
         android:textColor="@color/ink_soft"
-        android:textSize="14sp" />
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/saveNow"
+        style="@style/Link"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:text="Save without the missing parts"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/hints"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:paddingTop="2dp"
-        android:paddingBottom="8dp"
-        android:textColor="@color/accent_dark"
-        android:textSize="13sp"
-        android:textStyle="bold" />
+        android:paddingTop="4dp"
+        android:paddingBottom="10dp"
+        android:fontFamily="sans-serif-medium"
+        android:textColor="@color/rec_dark"
+        android:textSize="13sp" />
 
     <ScrollView
         android:id="@+id/scroll"
@@ -83,70 +121,97 @@
             android:id="@+id/transcript"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="What is said in the lesson appears here as it is heard.\n\nRecording keeps going if you lock your phone, open another app or look at other lessons. Stop it with the red button."
+            android:hint="The transcript appears here as the lesson goes.\n\nRecording keeps going if you lock your phone, open another app or look at other lessons. Only the red button stops it."
             android:lineSpacingExtra="5dp"
-            android:padding="16dp"
+            android:padding="18dp"
             android:textColor="@color/ink"
             android:textColorHint="@color/ink_soft"
             android:textIsSelectable="true"
             android:textSize="16sp" />
     </ScrollView>
 
+    <TextView
+        android:id="@+id/catchUp"
+        style="@style/ActionChip"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="14dp"
+        android:layout_marginRight="0dp"
+        android:drawableLeft="@drawable/ic_bolt"
+        android:text="Catch me up"
+        android:visibility="invisible" />
+
     <LinearLayout
-        android:id="@+id/controls"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:orientation="horizontal"
-        android:visibility="gone">
-
-        <Button
-            android:id="@+id/pause"
-            style="@style/SecondaryButton"
-            android:layout_width="0dp"
-            android:layout_height="46dp"
-            android:layout_weight="1"
-            android:text="Pause"
-            android:textSize="14sp" />
-
-        <Button
-            android:id="@+id/mark"
-            style="@style/SecondaryButton"
-            android:layout_width="0dp"
-            android:layout_height="46dp"
-            android:layout_marginLeft="8dp"
-            android:layout_marginRight="8dp"
-            android:layout_weight="1"
-            android:text="★ Important"
-            android:textSize="14sp" />
-
-        <Button
-            android:id="@+id/catchUp"
-            style="@style/SecondaryButton"
-            android:layout_width="0dp"
-            android:layout_height="46dp"
-            android:layout_weight="1"
-            android:text="Catch me up"
-            android:textSize="14sp" />
-    </LinearLayout>
-
-    <ImageButton
-        android:id="@+id/main"
-        android:layout_width="80dp"
-        android:layout_height="80dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="14dp"
-        android:background="@drawable/circle_accent"
-        android:contentDescription="Start or stop recording"
-        android:src="@drawable/ic_mic" />
-
-    <TextView
-        android:id="@+id/mainLabel"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:layout_marginBottom="14dp"
+        android:layout_marginBottom="18dp"
         android:gravity="center"
-        android:textColor="@color/ink_soft"
-        android:textSize="13sp" />
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/controlsLeft"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:visibility="invisible">
+
+            <ImageButton
+                android:id="@+id/pause"
+                style="@style/CircleButton"
+                android:contentDescription="Pause or resume"
+                android:elevation="2dp"
+                android:src="@drawable/ic_pause" />
+
+            <TextView
+                android:id="@+id/pauseLabel"
+                style="@style/CircleLabel"
+                android:text="Pause" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageButton
+                android:id="@+id/main"
+                android:layout_width="78dp"
+                android:layout_height="78dp"
+                android:background="@drawable/circle_rec"
+                android:contentDescription="Start or stop recording"
+                android:elevation="4dp"
+                android:scaleType="center"
+                android:src="@drawable/ic_mic" />
+
+            <TextView
+                android:id="@+id/mainLabel"
+                style="@style/CircleLabel"
+                android:text="Start" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/controlsRight"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:visibility="invisible">
+
+            <ImageButton
+                android:id="@+id/mark"
+                style="@style/CircleButton"
+                android:contentDescription="Mark this moment as important"
+                android:elevation="2dp"
+                android:src="@drawable/ic_star"
+                android:tint="#E8A400" />
+
+            <TextView
+                style="@style/CircleLabel"
+                android:text="Important" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>

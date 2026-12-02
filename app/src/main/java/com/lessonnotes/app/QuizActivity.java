@@ -6,6 +6,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -34,6 +35,7 @@ public class QuizActivity extends Activity {
     private View busy, play, done, spinner, retry;
     private TextView busyText, progress, question, explanation, scoreView, scoreText, best;
     private LinearLayout options;
+    private ProgressBar bar;
     private Button next;
 
     @Override
@@ -60,6 +62,7 @@ public class QuizActivity extends Activity {
         scoreText = findViewById(R.id.scoreText);
         best = findViewById(R.id.best);
         options = findViewById(R.id.options);
+        bar = findViewById(R.id.bar);
         next = findViewById(R.id.next);
         ((TextView) findViewById(R.id.lessonTitle)).setText(lesson.title);
 
@@ -147,6 +150,8 @@ public class QuizActivity extends Activity {
         answered = false;
         Q q = questions.get(index);
         progress.setText("Question " + (index + 1) + " of " + questions.size() + "   ·   Score " + score);
+        bar.setMax(questions.size());
+        bar.setProgress(index);
         question.setText(q.question);
         explanation.setVisibility(View.GONE);
         next.setVisibility(View.GONE);
@@ -161,7 +166,7 @@ public class QuizActivity extends Activity {
             btn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             btn.setBackgroundResource(R.drawable.opt_default);
             btn.setStateListAnimator(null);
-            btn.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+            btn.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16));
             btn.setMinHeight(Ui.dp(this, 52));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = Ui.dp(this, 10);
@@ -184,6 +189,7 @@ public class QuizActivity extends Activity {
             else if (i == choice) v.setBackgroundResource(R.drawable.opt_wrong);
         }
         progress.setText("Question " + (index + 1) + " of " + questions.size() + "   ·   Score " + score);
+        bar.setProgress(index + 1);
         explanation.setText((right ? "Correct. " : "Not quite. ") + q.explanation);
         explanation.setVisibility(View.VISIBLE);
         next.setText(index + 1 >= questions.size() ? "See my score" : "Next question");

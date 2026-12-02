@@ -1,6 +1,8 @@
 package com.lessonnotes.app;
 
 import android.Manifest;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -15,7 +17,6 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.view.View;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ScrollView;
@@ -28,14 +29,15 @@ import java.util.List;
 /** The recording screen: a window onto LiveTranscribeService, which keeps recording when this screen is closed. */
 public class RecordActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private TextView timerView, statusView, hintsView, transcriptView, subjectView, mainLabel, discardView;
+    private TextView timerView, stateView, statusView, hintsView, transcriptView, subjectView, mainLabel, pauseLabel, catchUpView, saveNow;
+    private View stateDot, discardView, controlsLeft, controlsRight;
     private ScrollView scroll;
-    private ImageButton mainButton;
-    private Button pauseButton;
-    private View controls;
+    private ImageButton mainButton, pauseButton;
     private String subject;
     private long startRequestedAt;
+    private boolean stopRequested;
     private int shownLength = -1;
+    private ObjectAnimator blink;
     private final Runnable onChange = this::refresh;
 
     private final Runnable tick = new Runnable() {
@@ -55,27 +57,42 @@ public class RecordActivity extends Activity {
         super.onCreate(b);
         setContentView(R.layout.activity_record);
         timerView = findViewById(R.id.timer);
+        stateView = findViewById(R.id.state);
+        stateDot = findViewById(R.id.stateDot);
         statusView = findViewById(R.id.status);
+        saveNow = findViewById(R.id.saveNow);
         hintsView = findViewById(R.id.hints);
         transcriptView = findViewById(R.id.transcript);
         subjectView = findViewById(R.id.subject);
         mainLabel = findViewById(R.id.mainLabel);
+        pauseLabel = findViewById(R.id.pauseLabel);
+        catchUpView = findViewById(R.id.catchUp);
         discardView = findViewById(R.id.discard);
+        controlsLeft = findViewById(R.id.controlsLeft);
+        controlsRight = findViewById(R.id.controlsRight);
         scroll = findViewById(R.id.scroll);
         mainButton = findViewById(R.id.main);
         pauseButton = findViewById(R.id.pause);
-        controls = findViewById(R.id.controls);
 
         subject = LiveTranscribeService.isRunning() ? LiveTranscribeService.subject() : Prefs.lastSubject(this);
+        stopRequested = LiveTranscribeService.isFinishing();
+        if (!stopRequested) LiveTranscribeService.consumeFinished();
+
+        blink = ObjectAnimator.ofFloat(stateDot, "alpha", 1f, 0.2f);
+        blink.setDuration(700);
+        blink.setRepeatMode(ValueAnimator.REVERSE);
+        blink.setRepeatCount(ValueAnimator.INFINITE);
 
         mainButton.setOnClickListener(v -> {
+            if (LiveTranscribeService.isFinishing()) return;
             if (LiveTranscribeService.isRunning()) confirmStop();
             else begin();
         });
         pauseButton.setOnClickListener(v -> LiveTranscribeService.togglePause());
         findViewById(R.id.mark).setOnClickListener(v -> LiveTranscribeService.markImportant());
-        findViewById(R.id.catchUp).setOnClickListener(v -> catchUp());
+        catchUpView.setOnClickListener(v -> catchUp());
         subjectView.setOnClickListener(v -> chooseSubject());
+        saveNow.setOnClickListener(v -> LiveTranscribeService.abandonPending());
         findViewById(R.id.back).setOnClickListener(v -> openLessons());
         discardView.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setMessage("Discard this recording? Its transcript will be deleted.")
@@ -98,6 +115,7 @@ public class RecordActivity extends Activity {
         super.onPause();
         LiveTranscribeService.clearListener(onChange);
         handler.removeCallbacks(tick);
+        blink.cancel();
     }
 
     @Override
@@ -112,21 +130,61 @@ public class RecordActivity extends Activity {
     }
 
     private void refresh() {
+        if (stopRequested && !LiveTranscribeService.isRunning()) {
+            String id = LiveTranscribeService.consumeFinished();
+            if (id != null) {
+                stopRequested = false;
+                if (id.isEmpty()) {
+                    Toast.makeText(this, "Nothing was transcribed, so there is nothing to make notes from.", Toast.LENGTH_LONG).show();
+                } else {
+                    startActivity(new Intent(this, LessonActivity.class).putExtra("id", id));
+                    finish();
+                    return;
+                }
+            }
+        }
+
         boolean running = LiveTranscribeService.isRunning();
         boolean paused = LiveTranscribeService.isPaused();
+        boolean finishing = LiveTranscribeService.isFinishing();
+        boolean live = running && !paused && !finishing;
         if (running) startRequestedAt = 0;
 
-        subjectView.setText("Subject: " + (subject.isEmpty() ? "None" : subject) + "  ▾");
-        controls.setVisibility(running ? View.VISIBLE : View.GONE);
-        discardView.setVisibility(running ? View.VISIBLE : View.GONE);
+        subjectView.setText((subject.isEmpty() ? "No subject" : subject) + "  ▾");
+        int controls = running && !finishing ? View.VISIBLE : View.INVISIBLE;
+        controlsLeft.setVisibility(controls);
+        controlsRight.setVisibility(controls);
+        catchUpView.setVisibility(controls);
+        discardView.setVisibility(controls);
         mainButton.setImageResource(running ? R.drawable.ic_stop : R.drawable.ic_mic);
-        mainLabel.setText(running ? "Tap to stop and make notes" : "Tap to start recording");
-        pauseButton.setText(paused ? "Resume" : "Pause");
+        mainButton.setAlpha(finishing ? 0.4f : 1f);
+        mainLabel.setText(finishing ? "Saving…" : running ? "Stop" : "Start");
+        pauseButton.setImageResource(paused ? R.drawable.ic_play : R.drawable.ic_pause);
+        pauseLabel.setText(paused ? "Resume" : "Pause");
+        saveNow.setVisibility(finishing && LiveTranscribeService.stalled() ? View.VISIBLE : View.GONE);
 
-        if (running) statusView.setText(LiveTranscribeService.status());
-        else if (startRequestedAt != 0) statusView.setText("Starting…");
-        else if (LiveTranscribeService.startError != null) statusView.setText(LiveTranscribeService.startError);
-        else statusView.setText("Keeps recording with the screen off or in other apps");
+        stateDot.setVisibility(live ? View.VISIBLE : View.GONE);
+        if (live && !blink.isRunning()) blink.start();
+        if (!live) blink.cancel();
+        stateView.setText(finishing ? "Saving" : paused ? "Paused" : running ? "Recording" : "Ready to record");
+        stateView.setTextColor(getColor(live ? R.color.rec_dark : R.color.ink_soft));
+
+        if (running) {
+            String s = LiveTranscribeService.status();
+            int parts = LiveTranscribeService.pendingParts();
+            if (LiveTranscribeService.usesGroq() && !finishing && !LiveTranscribeService.stalled() && parts > 0) {
+                s = "Transcribing the last " + (parts == 1 ? "30 seconds" : parts + " parts") + "…";
+            }
+            statusView.setText(s);
+        } else if (startRequestedAt != 0) {
+            statusView.setText("Starting…");
+        } else if (LiveTranscribeService.startError != null) {
+            statusView.setText(LiveTranscribeService.startError);
+        } else {
+            statusView.setText(Prefs.hasGroqKey(this)
+                    ? "Transcribed by Whisper. Keeps recording with the screen off."
+                    : "Tip: add a free Groq key in Settings for much better transcripts.");
+        }
 
         if (!running) {
             hintsView.setText("");
@@ -188,11 +246,10 @@ public class RecordActivity extends Activity {
                     .show();
             return;
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+        if (!Prefs.hasGroqKey(this) && !SpeechRecognizer.isRecognitionAvailable(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("Speech recognition is not available")
-                    .setMessage("This phone has no speech recognition service turned on. Install or enable "
-                            + "\"Speech Recognition & Synthesis\" by Google from the Play Store, then try again.")
+                    .setMessage("This phone has no speech recognition service. Add a free Groq key in Settings to transcribe with Whisper instead.")
                     .setPositiveButton("OK", null)
                     .show();
             return;
@@ -223,14 +280,9 @@ public class RecordActivity extends Activity {
                 .setMessage("Stop recording and make notes?")
                 .setNegativeButton("Keep recording", null)
                 .setPositiveButton("Stop", (d, w) -> {
-                    String id = LiveTranscribeService.finish(this);
-                    if (id == null) {
-                        Toast.makeText(this, "Nothing was transcribed, so there is nothing to make notes from.", Toast.LENGTH_LONG).show();
-                        refresh();
-                        return;
-                    }
-                    startActivity(new Intent(this, LessonActivity.class).putExtra("id", id).putExtra("generate", true));
-                    finish();
+                    stopRequested = true;
+                    LiveTranscribeService.finish();
+                    refresh();
                 })
                 .show();
     }
@@ -246,11 +298,8 @@ public class RecordActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Subject")
                 .setItems(items.toArray(new String[0]), (d, which) -> {
-                    if (which == items.size() - 1) {
-                        newSubject();
-                    } else {
-                        setSubject(which == 0 ? "" : items.get(which));
-                    }
+                    if (which == items.size() - 1) newSubject();
+                    else setSubject(which == 0 ? "" : items.get(which));
                 })
                 .show();
     }
@@ -281,10 +330,12 @@ public class RecordActivity extends Activity {
 
     private void catchUp() {
         if (!Ui.requireKey(this)) return;
-        String all = (LiveTranscribeService.text() + " " + LiveTranscribeService.partialText()).trim();
+        String all = (LiveTranscribeService.text() + " " + LiveTranscribeService.partialText()).replace(LiveTranscribeService.MARK, "").trim();
         String[] words = all.isEmpty() ? new String[0] : all.split("\\s+");
         if (words.length < 30) {
-            Toast.makeText(this, "Not enough has been said yet to catch you up.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, LiveTranscribeService.usesGroq()
+                    ? "Not enough has been transcribed yet. Try again in half a minute."
+                    : "Not enough has been said yet to catch you up.", Toast.LENGTH_SHORT).show();
             return;
         }
         StringBuilder recent = new StringBuilder();
@@ -293,7 +344,7 @@ public class RecordActivity extends Activity {
         TextView body = new TextView(this);
         body.setTextSize(16);
         body.setTextColor(getColor(R.color.ink));
-        body.setLineSpacing(0, 1.2f);
+        body.setLineSpacing(Ui.dp(this, 4), 1f);
         body.setPadding(Ui.dp(this, 24), Ui.dp(this, 8), Ui.dp(this, 24), 0);
         body.setText("Reading the last few minutes…");
         ScrollView sv = new ScrollView(this);

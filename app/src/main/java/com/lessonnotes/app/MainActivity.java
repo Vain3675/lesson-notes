@@ -10,7 +10,7 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -37,7 +37,8 @@ public class MainActivity extends Activity {
     private RecBar recBar;
     private LinearLayout chips;
     private TextView empty;
-    private Button record;
+    private ImageButton record;
+    private TextView recordLabel;
     private final Runnable onNotes = this::refresh;
     private final Runnable onRecording = this::updateRecordButton;
 
@@ -51,8 +52,18 @@ public class MainActivity extends Activity {
             if (v == null) v = getLayoutInflater().inflate(R.layout.row_lesson, parent, false);
             Store.Lesson l = shown.get(i);
             ((TextView) v.findViewById(R.id.title)).setText(l.title);
-            String state = NotesJob.isRunning(l.id) ? "  ·  writing notes…" : l.notes.isEmpty() ? "  ·  no notes yet" : "";
-            ((TextView) v.findViewById(R.id.meta)).setText(l.meta() + state);
+            String preview = l.preview();
+            TextView pv = v.findViewById(R.id.preview);
+            pv.setText(preview);
+            pv.setVisibility(preview.isEmpty() ? View.GONE : View.VISIBLE);
+            TextView subj = v.findViewById(R.id.subject);
+            subj.setText(l.subject);
+            subj.setVisibility(l.subject.isEmpty() ? View.GONE : View.VISIBLE);
+            ((TextView) v.findViewById(R.id.meta)).setText(l.shortMeta());
+            TextView status = v.findViewById(R.id.status);
+            String state = NotesJob.isRunning(l.id) ? "Writing…" : l.notes.isEmpty() ? "No notes" : "";
+            status.setText(state);
+            status.setVisibility(state.isEmpty() ? View.GONE : View.VISIBLE);
             return v;
         }
     };
@@ -65,6 +76,7 @@ public class MainActivity extends Activity {
         chips = findViewById(R.id.chips);
         empty = findViewById(R.id.empty);
         record = findViewById(R.id.record);
+        recordLabel = findViewById(R.id.recordLabel);
         if (b != null) filter = b.getString("filter");
 
         ListView list = findViewById(R.id.list);
@@ -121,7 +133,8 @@ public class MainActivity extends Activity {
     }
 
     private void updateRecordButton() {
-        record.setText(LiveTranscribeService.isRunning() ? "Return to recording" : "Record a lesson");
+        recordLabel.setText(LiveTranscribeService.isFinishing() ? "Saving…" : LiveTranscribeService.isRunning() ? "Recording" : "Record");
+        recordLabel.setTextColor(getColor(LiveTranscribeService.isRunning() ? R.color.rec_dark : R.color.ink_soft));
         recBar.resume();
     }
 

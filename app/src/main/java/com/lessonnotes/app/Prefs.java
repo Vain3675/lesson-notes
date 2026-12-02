@@ -93,25 +93,40 @@ final class Prefs {
     static String lastSubject(Context c) { return sp(c).getString("lastSubject", ""); }
     static void setLastSubject(Context c, String s) { sp(c).edit().putString("lastSubject", s).apply(); }
 
-    // ---- API key ----
+    // ---- API keys (Claude and Groq), encrypted ----
 
     static boolean hasApiKey(Context c) { return sp(c).contains("key"); }
+    static void setApiKey(Context c, String key) throws Exception { putSecret(c, "key", key); }
+    /** The Claude key, or "" if there is none. */
+    static String apiKey(Context c) { return getSecret(c, "key"); }
 
-    static void setApiKey(Context c, String key) throws Exception {
-        if (key.isEmpty()) {
-            sp(c).edit().remove("key").apply();
+    static boolean hasGroqKey(Context c) { return sp(c).contains("groq"); }
+    static void setGroqKey(Context c, String key) throws Exception { putSecret(c, "groq", key); }
+    static String groqKey(Context c) { return getSecret(c, "groq"); }
+
+    /** Two-letter language code for Whisper, from the language setting ("en-US" gives "en"), or "" for automatic. */
+    static String whisperLanguage(Context c) {
+        String l = language(c).trim().toLowerCase(java.util.Locale.US);
+        int dash = l.indexOf('-');
+        if (dash < 0) dash = l.indexOf('_');
+        if (dash > 0) l = l.substring(0, dash);
+        return l.matches("[a-z]{2}") ? l : "";
+    }
+
+    private static void putSecret(Context c, String name, String value) throws Exception {
+        if (value.isEmpty()) {
+            sp(c).edit().remove(name).apply();
             return;
         }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, secret());
         String iv = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP);
-        String ct = Base64.encodeToString(cipher.doFinal(key.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
-        sp(c).edit().putString("key", iv + ":" + ct).apply();
+        String ct = Base64.encodeToString(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
+        sp(c).edit().putString(name, iv + ":" + ct).apply();
     }
 
-    /** Returns the stored key, or "" if there is none or it can no longer be decrypted. */
-    static String apiKey(Context c) {
-        String v = sp(c).getString("key", null);
+    private static String getSecret(Context c, String name) {
+        String v = sp(c).getString(name, null);
         if (v == null) return "";
         try {
             String[] p = v.split(":");

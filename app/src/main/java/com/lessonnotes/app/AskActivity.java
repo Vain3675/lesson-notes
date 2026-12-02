@@ -6,7 +6,6 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -32,7 +31,7 @@ public class AskActivity extends Activity {
     private LinearLayout messages;
     private ScrollView scroll;
     private EditText input;
-    private Button send;
+    private View send;
     private View suggestBar;
     private boolean busy;
     private RecBar recBar;
@@ -113,7 +112,7 @@ public class AskActivity extends Activity {
     private TextView bubble(boolean user, CharSequence text) {
         TextView t = new TextView(this);
         t.setTextSize(16);
-        t.setTextColor(getColor(R.color.ink));
+        t.setTextColor(getColor(user ? R.color.white : R.color.ink));
         t.setLineSpacing(Ui.dp(this, 3), 1f);
         t.setTextIsSelectable(true);
         t.setBackgroundResource(user ? R.drawable.bubble_user : R.drawable.bubble_ai);
@@ -144,6 +143,7 @@ public class AskActivity extends Activity {
         }
         busy = true;
         send.setEnabled(false);
+        send.setAlpha(0.5f);
         input.setText("");
         updateSuggestions();
         bubble(true, q);
@@ -192,7 +192,7 @@ public class AskActivity extends Activity {
             } catch (Exception e) {
                 Bg.ui(() -> {
                     answer.setText(Ui.errorText(e));
-                    answer.setTextColor(getColor(R.color.accent_dark));
+                    answer.setTextColor(getColor(R.color.rec_dark));
                     if (input.getText().length() == 0) input.setText(q);
                     done();
                 });
@@ -203,6 +203,7 @@ public class AskActivity extends Activity {
     private void done() {
         busy = false;
         send.setEnabled(true);
+        send.setAlpha(1f);
         updateSuggestions();
         scrollDown();
     }

@@ -2,130 +2,211 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:paddingLeft="20dp"
-    android:paddingRight="20dp">
-
-    <TextView android:id="@+id/recBar" style="@style/RecBar" />
+    android:orientation="vertical">
 
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingTop="14dp"
-        android:paddingBottom="8dp">
-
-        <TextView
-            style="@style/Title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Lesson Notes" />
-
-        <TextView
-            android:id="@+id/settings"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Settings" />
-    </LinearLayout>
-
-    <TextView
-        android:id="@+id/keyBanner"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="10dp"
-        android:background="@drawable/card"
-        android:padding="14dp"
-        android:text="Add your Claude API key in Settings so Claude can write your notes."
-        android:textColor="@color/accent_dark"
-        android:textSize="14sp"
-        android:visibility="gone" />
-
-    <EditText
-        android:id="@+id/search"
-        style="@style/Field"
-        android:hint="Search lessons"
-        android:imeOptions="actionSearch"
-        android:importantForAutofill="no"
-        android:inputType="text"
-        android:maxLines="1"
-        android:paddingTop="11dp"
-        android:paddingBottom="11dp"
-        android:textSize="15sp" />
-
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/chips"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:paddingLeft="20dp"
+        android:paddingRight="20dp">
 
-        <ListView
-            android:id="@+id/list"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:divider="@android:color/transparent"
-            android:dividerHeight="10dp"
-            android:paddingTop="10dp"
-            android:paddingBottom="12dp"
-            android:scrollbars="none" />
+        <TextView android:id="@+id/recBar" style="@style/RecBar" />
 
-        <TextView
-            android:id="@+id/empty"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:gravity="center"
-            android:lineSpacingExtra="4dp"
-            android:padding="24dp"
-            android:textColor="@color/ink_soft"
-            android:textSize="16sp" />
-    </FrameLayout>
+            android:layout_marginRight="-8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="18dp"
+            android:paddingBottom="12dp">
 
-    <Button
-        android:id="@+id/record"
-        style="@style/PrimaryButton"
-        android:text="Record a lesson" />
+            <TextView
+                style="@style/Title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Lesson Notes" />
+
+            <ImageButton
+                android:id="@+id/settings"
+                style="@style/IconButton"
+                android:contentDescription="Settings"
+                android:src="@drawable/ic_settings" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/keyBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/banner"
+            android:lineSpacingExtra="2dp"
+            android:padding="14dp"
+            android:text="Add your Claude API key in Settings so Claude can write your notes."
+            android:textColor="@color/accent_dark"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="@drawable/field"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="14dp">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_search"
+                android:tint="@color/ink_soft" />
+
+            <EditText
+                android:id="@+id/search"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent"
+                android:hint="Search lessons and notes"
+                android:imeOptions="actionSearch"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingLeft="10dp"
+                android:paddingRight="14dp"
+                android:textColor="@color/ink"
+                android:textColorHint="@color/ink_soft"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/chips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <ListView
+                android:id="@+id/list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:divider="@android:color/transparent"
+                android:dividerHeight="12dp"
+                android:listSelector="@android:color/transparent"
+                android:paddingTop="14dp"
+                android:paddingBottom="16dp"
+                android:scrollbars="none" />
+
+            <TextView
+                android:id="@+id/empty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:lineSpacingExtra="4dp"
+                android:padding="28dp"
+                android:textColor="@color/ink_soft"
+                android:textSize="15sp" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/line" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:layout_marginBottom="18dp"
-        android:orientation="horizontal">
+        android:background="@color/card"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="10dp"
+        android:paddingBottom="12dp">
 
-        <Button
+        <LinearLayout
             android:id="@+id/importBtn"
-            style="@style/SecondaryButton"
             android:layout_width="0dp"
-            android:layout_height="50dp"
-            android:layout_marginRight="5dp"
+            android:layout_height="64dp"
             android:layout_weight="1"
-            android:text="Import transcript"
-            android:textSize="15sp" />
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical">
 
-        <Button
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_upload"
+                android:tint="@color/ink" />
+
+            <TextView
+                style="@style/CircleLabel"
+                android:layout_marginTop="4dp"
+                android:text="Import" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageButton
+                android:id="@+id/record"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:background="@drawable/circle_rec"
+                android:contentDescription="Record a lesson"
+                android:elevation="4dp"
+                android:scaleType="center"
+                android:src="@drawable/ic_mic" />
+
+            <TextView
+                android:id="@+id/recordLabel"
+                style="@style/CircleLabel"
+                android:text="Record" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/review"
-            style="@style/SecondaryButton"
             android:layout_width="0dp"
-            android:layout_height="50dp"
-            android:layout_marginLeft="5dp"
+            android:layout_height="64dp"
             android:layout_weight="1"
-            android:text="Combine notes"
-            android:textSize="15sp" />
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_layers"
+                android:tint="@color/ink" />
+
+            <TextView
+                style="@style/CircleLabel"
+                android:layout_marginTop="4dp"
+                android:text="Combine" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

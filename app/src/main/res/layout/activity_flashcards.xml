@@ -5,62 +5,57 @@
     android:orientation="vertical"
     android:paddingLeft="20dp"
     android:paddingRight="20dp">
-
     <TextView android:id="@+id/recBar" style="@style/RecBar" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginLeft="-10dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginRight="-10dp"
-        android:orientation="horizontal">
+    <LinearLayout style="@style/TopBar">
 
-        <TextView
+        <ImageButton
             android:id="@+id/back"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Back" />
+            style="@style/IconButton"
+            android:contentDescription="Back"
+            android:src="@drawable/ic_back" />
 
-        <View
+        <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingLeft="4dp">
 
-        <TextView
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="Flashcards"
+                android:textColor="@color/ink"
+                android:textSize="17sp" />
+
+            <TextView
+                android:id="@+id/lessonTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/ink_soft"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <ImageButton
             android:id="@+id/shuffle"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Shuffle" />
+            style="@style/IconButton"
+            android:contentDescription="Shuffle"
+            android:src="@drawable/ic_shuffle" />
 
-        <TextView
+        <ImageButton
             android:id="@+id/newCards"
-            style="@style/Link"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="New cards" />
+            style="@style/IconButton"
+            android:contentDescription="New cards"
+            android:src="@drawable/ic_refresh" />
     </LinearLayout>
-
-    <TextView
-        style="@style/Title"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Flashcards"
-        android:textSize="24sp" />
-
-    <TextView
-        android:id="@+id/lessonTitle"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:textColor="@color/ink_soft"
-        android:textSize="14sp" />
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="12dp"
         android:layout_weight="1">
 
         <LinearLayout
@@ -75,58 +70,59 @@
                 style="@style/Label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:gravity="center" />
 
             <FrameLayout
                 android:id="@+id/card"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="12dp"
                 android:layout_weight="1"
-                android:background="@drawable/opt_default"
+                android:background="@drawable/card"
                 android:clickable="true"
+                android:elevation="3dp"
                 android:focusable="true"
-                android:padding="24dp">
+                android:padding="28dp">
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/side"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top|center_horizontal"
+                    android:background="@drawable/pill"
+                    android:fontFamily="sans-serif-medium"
+                    android:paddingLeft="10dp"
+                    android:paddingTop="4dp"
+                    android:paddingRight="10dp"
+                    android:paddingBottom="4dp"
+                    android:textColor="@color/accent_dark"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/cardText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
-                    android:orientation="vertical">
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:lineSpacingExtra="4dp"
+                    android:textColor="@color/ink"
+                    android:textSize="21sp" />
 
-                    <TextView
-                        android:id="@+id/side"
-                        style="@style/Label"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center" />
-
-                    <TextView
-                        android:id="@+id/cardText"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:fontFamily="serif"
-                        android:gravity="center"
-                        android:lineSpacingExtra="4dp"
-                        android:textColor="@color/ink"
-                        android:textSize="21sp" />
-                </LinearLayout>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:text="Tap to flip"
+                    android:textColor="@color/ink_soft"
+                    android:textSize="12sp" />
             </FrameLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center"
-                android:text="Tap the card to flip it"
-                android:textColor="@color/ink_soft"
-                android:textSize="13sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="16dp"
                 android:layout_marginBottom="18dp"
                 android:orientation="horizontal">
 
@@ -134,7 +130,7 @@
                     android:id="@+id/prev"
                     style="@style/SecondaryButton"
                     android:layout_width="0dp"
-                    android:layout_marginRight="5dp"
+                    android:layout_marginRight="6dp"
                     android:layout_weight="1"
                     android:text="Previous" />
 
@@ -142,7 +138,7 @@
                     android:id="@+id/next"
                     style="@style/PrimaryButton"
                     android:layout_width="0dp"
-                    android:layout_marginLeft="5dp"
+                    android:layout_marginLeft="6dp"
                     android:layout_weight="1"
                     android:text="Next" />
             </LinearLayout>
@@ -154,6 +150,7 @@
             android:layout_height="match_parent"
             android:gravity="center"
             android:orientation="vertical"
+            android:padding="24dp"
             android:visibility="gone">
 
             <ProgressBar
@@ -175,7 +172,7 @@
                 android:id="@+id/retry"
                 style="@style/PrimaryButton"
                 android:layout_width="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="18dp"
                 android:paddingLeft="28dp"
                 android:paddingRight="28dp"
                 android:text="Try again" />

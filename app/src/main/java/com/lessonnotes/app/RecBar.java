@@ -42,7 +42,11 @@ final class RecBar {
             return;
         }
         bar.setVisibility(View.VISIBLE);
-        bar.setText((LiveTranscribeService.isPaused() ? "❚❚  Recording paused  " : "●  Recording  ")
+        if (LiveTranscribeService.isFinishing()) {
+            bar.setText("Saving your recording…   ·   tap to see");
+            return;
+        }
+        bar.setText((LiveTranscribeService.isPaused() ? "❚❚  Paused  " : "●  Recording  ")
                 + clock(LiveTranscribeService.elapsedMs()) + "   ·   tap to return");
     }
 
