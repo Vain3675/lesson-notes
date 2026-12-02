@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -24,18 +25,27 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Locale;
 
 /**
- * Listens to the lesson with the phone's speech recogniser and builds a transcript.
- * The recogniser stops after each pause in speech, so it is restarted in a loop.
+ * The recording screen. It works in one of two ways:
+ *
+ * Cloud mode: RecordService records audio in the background and the server transcribes it afterwards.
+ * Own-key mode: the phone's speech recogniser builds the transcript live. The recogniser stops after
+ * each pause in speech, so it is restarted in a loop, and it only runs while this screen is visible.
  */
 public class RecordActivity extends Activity implements RecognitionListener {
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean cloud;
+
+    // Cloud mode
+    private long startRequestedAt;
+
+    // Own-key mode
     private final StringBuilder transcript = new StringBuilder();
     private String partial = "";
-
     private SpeechRecognizer recognizer;
     private boolean recording;
     private boolean muted;
@@ -48,12 +58,13 @@ public class RecordActivity extends Activity implements RecognitionListener {
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            long ms = totalMs();
-            long s = ms / 1000;
+            handler.removeCallbacks(this);
+            if (cloud) syncWithService();
+            long s = totalMs() / 1000;
             timerView.setText(s >= 3600
                     ? String.format(Locale.US, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60)
                     : String.format(Locale.US, "%02d:%02d", s / 60, s % 60));
-            if (recording) handler.postDelayed(this, 500);
+            if (cloud || recording) handler.postDelayed(this, 500);
         }
     };
     private final Runnable listen = this::startListening;
@@ -68,24 +79,41 @@ public class RecordActivity extends Activity implements RecognitionListener {
         scroll = findViewById(R.id.scroll);
         mic = findViewById(R.id.mic);
 
-        if (b != null) {
+        cloud = RecordService.isActive() || Prefs.cloud(this);
+        if (cloud) {
+            transcriptView.setHint("Audio is recorded while the timer runs. You can lock the screen or switch apps.\n\n"
+                    + "When you finish, the recording is transcribed and turned into notes.");
+        } else if (b != null) {
             transcript.append(b.getString("transcript", ""));
             elapsedMs = b.getLong("elapsed");
             if (transcript.length() > 0) statusView.setText("Paused");
         }
         mic.setOnClickListener(v -> {
-            if (recording) pause("Paused");
-            else begin();
+            if (cloud) {
+                if (RecordService.isActive()) RecordService.setPaused(!RecordService.isPaused());
+                else begin();
+                tick.run();
+            } else if (recording) {
+                pause("Paused");
+            } else {
+                begin();
+            }
         });
         findViewById(R.id.finish).setOnClickListener(v -> finishLesson());
         findViewById(R.id.back).setOnClickListener(v -> onBackPressed());
-        showTranscript();
+        if (!cloud) showTranscript();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
         tick.run();
     }
 
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        if (cloud) return;
         commitPartial();
         out.putString("transcript", transcript.toString());
         out.putLong("elapsed", totalMs());
@@ -94,8 +122,9 @@ public class RecordActivity extends Activity implements RecognitionListener {
     @Override
     protected void onStop() {
         super.onStop();
-        // Speech recognition only works while the app is on screen.
-        if (recording) pause("Paused because the app left the screen. Tap the microphone to continue.");
+        handler.removeCallbacks(tick);
+        // Live speech recognition only works while the app is on screen. Audio recording carries on.
+        if (!cloud && recording) pause("Paused because the app left the screen. Tap the microphone to continue.");
     }
 
     @Override
@@ -108,6 +137,22 @@ public class RecordActivity extends Activity implements RecognitionListener {
 
     @Override
     public void onBackPressed() {
+        if (cloud) {
+            if (!RecordService.isActive()) {
+                finish();
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setMessage("Recording continues in the background if you leave this screen.")
+                    .setPositiveButton("Leave", (d, w) -> finish())
+                    .setNegativeButton("Discard recording", (d, w) -> {
+                        RecordService.discard();
+                        finish();
+                    })
+                    .setNeutralButton("Stay", null)
+                    .show();
+            return;
+        }
         commitPartial();
         if (transcript.length() == 0) {
             finish();
@@ -121,6 +166,7 @@ public class RecordActivity extends Activity implements RecognitionListener {
     }
 
     private long totalMs() {
+        if (cloud) return RecordService.elapsedMs();
         return elapsedMs + (recording ? SystemClock.elapsedRealtime() - startedAt : 0);
     }
 
@@ -128,7 +174,30 @@ public class RecordActivity extends Activity implements RecognitionListener {
 
     private void begin() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
+            // The notification permission lets Android show the "Recording lesson" notice; recording works without it.
+            requestPermissions(cloud && Build.VERSION.SDK_INT >= 33
+                    ? new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}
+                    : new String[]{Manifest.permission.RECORD_AUDIO}, 1);
+            return;
+        }
+        if (!Prefs.consentShown(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Before you record")
+                    .setMessage("Only record people who know they are being recorded and agree to it. "
+                            + "Some schools and places require permission from the teacher or everyone present."
+                            + (cloud ? "\n\nRecordings are sent to the Lesson Notes server to be transcribed and are deleted from this phone afterwards." : ""))
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("I understand", (d, w) -> {
+                        Prefs.setConsentShown(this);
+                        begin();
+                    })
+                    .show();
+            return;
+        }
+        if (cloud) {
+            startRequestedAt = SystemClock.elapsedRealtime();
+            RecordService.start(this);
+            statusView.setText("Starting…");
             return;
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -146,8 +215,28 @@ public class RecordActivity extends Activity implements RecognitionListener {
         mic.setImageResource(R.drawable.ic_pause);
         statusView.setText("Listening…");
         setMuted(true);
-        handler.post(tick);
+        tick.run();
         startListening();
+    }
+
+    /** Cloud mode: make the button and status line match what the service is doing. */
+    private void syncWithService() {
+        if (RecordService.isActive()) {
+            startRequestedAt = 0;
+            boolean paused = RecordService.isPaused();
+            mic.setImageResource(paused ? R.drawable.ic_mic : R.drawable.ic_pause);
+            statusView.setText(paused ? "Paused" : "Recording…");
+        } else if (startRequestedAt != 0) {
+            if (SystemClock.elapsedRealtime() - startRequestedAt > 4000) {
+                startRequestedAt = 0;
+                statusView.setText("Recording could not start. Another app may be using the microphone.");
+            }
+        } else {
+            mic.setImageResource(R.drawable.ic_mic);
+            if (statusView.getText().toString().equals("Recording…") || statusView.getText().toString().equals("Paused")) {
+                statusView.setText("Tap the microphone to start");
+            }
+        }
     }
 
     private void pause(String status) {
@@ -165,28 +254,43 @@ public class RecordActivity extends Activity implements RecognitionListener {
     }
 
     private void finishLesson() {
-        if (recording) pause("Paused");
-        commitPartial();
-        String text = transcript.toString().trim();
-        if (text.isEmpty()) {
-            Toast.makeText(this, "Nothing has been recorded yet.", Toast.LENGTH_SHORT).show();
-            return;
+        Store.Lesson l;
+        if (cloud) {
+            if (!RecordService.isActive()) {
+                Toast.makeText(this, "Nothing has been recorded yet.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            File audio = RecordService.finish();
+            if (audio == null) {
+                Toast.makeText(this, "The recording was too short to save.", Toast.LENGTH_SHORT).show();
+                tick.run();
+                return;
+            }
+            l = Store.create(this, "", audio.getAbsolutePath(), RecordService.lastDurationSec);
+        } else {
+            if (recording) pause("Paused");
+            commitPartial();
+            String text = transcript.toString().trim();
+            if (text.isEmpty()) {
+                Toast.makeText(this, "Nothing has been recorded yet.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            l = Store.create(this, text, (int) (elapsedMs / 1000));
         }
-        Store.Lesson l = Store.create(this, text, (int) (elapsedMs / 1000));
         startActivity(new Intent(this, LessonActivity.class).putExtra("id", l.id).putExtra("generate", true));
         finish();
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             begin();
         } else {
             statusView.setText("Microphone permission is needed to record. Allow it in the phone's app settings.");
         }
     }
 
-    // ---- recogniser loop ----
+    // ---- own-key mode: recogniser loop ----
 
     private void startListening() {
         if (!recording) return;

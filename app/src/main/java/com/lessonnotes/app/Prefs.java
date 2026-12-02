@@ -42,6 +42,35 @@ final class Prefs {
 
     static boolean hasApiKey(Context c) { return sp(c).contains("key"); }
 
+    /** Server address: the one typed in Settings, otherwise the one built into the app. */
+    static String serverUrl(Context c) {
+        String v = sp(c).getString("server", "").trim();
+        if (v.isEmpty()) v = BuildConfig.SERVER_URL.trim();
+        while (v.endsWith("/")) v = v.substring(0, v.length() - 1);
+        return v;
+    }
+    static String serverOverride(Context c) { return sp(c).getString("server", ""); }
+    static void setServerUrl(Context c, String v) { sp(c).edit().putString("server", v).apply(); }
+
+    /** Cloud mode: recordings go to the server. Used unless the person entered their own Claude key. */
+    static boolean cloud(Context c) { return !hasApiKey(c) && !serverUrl(c).isEmpty(); }
+
+    /** True when notes can be made one way or the other. */
+    static boolean ready(Context c) { return hasApiKey(c) || !serverUrl(c).isEmpty(); }
+
+    /** Random ID that identifies this install to the server for usage limits. */
+    static synchronized String deviceId(Context c) {
+        String id = sp(c).getString("device", null);
+        if (id == null) {
+            id = java.util.UUID.randomUUID().toString();
+            sp(c).edit().putString("device", id).apply();
+        }
+        return id;
+    }
+
+    static boolean consentShown(Context c) { return sp(c).getBoolean("consent", false); }
+    static void setConsentShown(Context c) { sp(c).edit().putBoolean("consent", true).apply(); }
+
     static void setApiKey(Context c, String key) throws Exception {
         if (key.isEmpty()) {
             sp(c).edit().remove("key").apply();

@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
             if (v == null) v = getLayoutInflater().inflate(R.layout.row_lesson, parent, false);
             Store.Lesson l = lessons.get(i);
             ((TextView) v.findViewById(R.id.title)).setText(l.title);
-            String state = NotesJob.isRunning(l.id) ? "  ·  writing notes…" : l.notes.isEmpty() ? "  ·  no notes yet" : "";
+            String state = NotesJob.isRunning(l.id) ? "  ·  working…" : l.notes.isEmpty() ? "  ·  no notes yet" : "";
             ((TextView) v.findViewById(R.id.meta)).setText(l.meta() + state);
             return v;
         }
@@ -68,7 +68,8 @@ public class MainActivity extends Activity {
         lessons.clear();
         lessons.addAll(Store.all(this));
         adapter.notifyDataSetChanged();
-        findViewById(R.id.keyBanner).setVisibility(Prefs.hasApiKey(this) ? View.GONE : View.VISIBLE);
+        findViewById(R.id.keyBanner).setVisibility(Prefs.ready(this) ? View.GONE : View.VISIBLE);
+        ((TextView) findViewById(R.id.record)).setText(RecordService.isActive() ? "Return to recording" : "Record a lesson");
     }
 
     private void open(String id, boolean generate) {

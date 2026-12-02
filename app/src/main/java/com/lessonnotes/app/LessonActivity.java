@@ -53,7 +53,7 @@ public class LessonActivity extends Activity {
         tabNotes.setOnClickListener(v -> { showTranscript = false; render(); });
         tabTranscript.setOnClickListener(v -> { showTranscript = true; render(); });
         retry.setOnClickListener(v -> {
-            if (Prefs.hasApiKey(this)) generate(Prefs.style(this));
+            if (Prefs.ready(this)) generate(Prefs.style(this));
             else startActivity(new Intent(this, SettingsActivity.class));
         });
 
@@ -84,6 +84,7 @@ public class LessonActivity extends Activity {
 
     /** Writes transcript edits to disk, on top of the latest saved copy so finished notes are not overwritten. */
     private void saveTranscript() {
+        if (NotesJob.isRunning(id)) return; // the job is updating this lesson
         String edited = transcript.getText().toString();
         Store.Lesson latest = Store.load(this, id);
         if (latest == null || edited.equals(latest.transcript)) return;
@@ -98,6 +99,9 @@ public class LessonActivity extends Activity {
             finish();
             return;
         }
+        // Show a transcript that arrived from the server, unless the person has typed over it.
+        String shown = transcript.getText().toString();
+        if (shown.equals(lesson.transcript) && !latest.transcript.equals(shown)) transcript.setText(latest.transcript);
         lesson = latest;
         render();
     }
@@ -120,13 +124,13 @@ public class LessonActivity extends Activity {
             spinner.setVisibility(running ? View.VISIBLE : View.GONE);
             retry.setVisibility(running ? View.GONE : View.VISIBLE);
             if (running) {
-                busyText.setText("Claude is writing your notes…\nLong lessons can take a minute or two.");
+                busyText.setText(NotesJob.stage(id));
             } else if (error != null) {
                 busyText.setText(error);
-                retry.setText(Prefs.hasApiKey(this) ? "Try again" : "Open Settings");
+                retry.setText(Prefs.ready(this) ? "Try again" : "Open Settings");
             } else {
                 busyText.setText("No notes yet for this lesson.");
-                retry.setText(Prefs.hasApiKey(this) ? "Make notes" : "Open Settings");
+                retry.setText(Prefs.ready(this) ? "Make notes" : "Open Settings");
             }
         } else if (!showTranscript) {
             notes.setText(Markdown.render(lesson.notes, getResources().getDisplayMetrics().density));

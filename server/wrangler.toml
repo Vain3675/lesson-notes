@@ -1,0 +1,21 @@
+name = "lesson-notes-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Usage counters. Wrangler creates this namespace on the first deploy.
+[[kv_namespaces]]
+binding = "USAGE"
+
+[vars]
+NOTES_MODEL = "claude-haiku-5-5"
+# Minutes of audio each device may transcribe per calendar month.
+FREE_MINUTES_PER_MONTH = "120"
+# Safety stop: total minutes of audio across all users per day.
+DAILY_CAP_MINUTES = "600"
+# Notes requests each device may make per day.
+NOTES_PER_DAY = "40"
+MAX_UPLOAD_MB = "80"
+
+[observability]
+enabled = true

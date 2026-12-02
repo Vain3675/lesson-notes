@@ -1,0 +1,9 @@
+{
+  "name": "lesson-notes-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/api.test.js",
+    "deploy": "wrangler deploy"
+  }
+}

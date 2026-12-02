@@ -22,6 +22,9 @@ final class Store {
         int durationSec;
         String transcript = "";
         String notes = "";
+        /** Cloud mode: path of the recording until it has been transcribed, and the server's job ID. */
+        String audioPath = "";
+        String jobId = "";
 
         String meta() {
             String when = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(createdAt));
@@ -40,7 +43,12 @@ final class Store {
     }
 
     static Lesson create(Context c, String transcript, int durationSec) {
+        return create(c, transcript, "", durationSec);
+    }
+
+    static Lesson create(Context c, String transcript, String audioPath, int durationSec) {
         Lesson l = new Lesson();
+        l.audioPath = audioPath;
         l.createdAt = System.currentTimeMillis();
         l.id = Long.toString(l.createdAt);
         l.title = "Lesson, " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date(l.createdAt));
@@ -59,6 +67,8 @@ final class Store {
             o.put("durationSec", l.durationSec);
             o.put("transcript", l.transcript);
             o.put("notes", l.notes);
+            o.put("audioPath", l.audioPath);
+            o.put("jobId", l.jobId);
             File tmp = new File(dir(c), l.id + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 out.write(o.toString().getBytes(StandardCharsets.UTF_8));
@@ -87,6 +97,8 @@ final class Store {
     }
 
     static synchronized void delete(Context c, String id) {
+        Lesson l = load(c, id);
+        if (l != null && !l.audioPath.isEmpty()) new File(l.audioPath).delete();
         new File(dir(c), id + ".json").delete();
     }
 
@@ -100,6 +112,8 @@ final class Store {
             l.durationSec = o.optInt("durationSec");
             l.transcript = o.optString("transcript");
             l.notes = o.optString("notes");
+            l.audioPath = o.optString("audioPath");
+            l.jobId = o.optString("jobId");
             return l;
         } catch (Exception e) {
             return null;
