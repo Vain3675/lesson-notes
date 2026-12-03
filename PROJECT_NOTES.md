@@ -9,7 +9,7 @@ An Android note-taker app for students, inspired by "Summary AI Note Taker". It 
 - Repository: https://github.com/Vain3675/lesson-notes (public, owner Vain3675)
 - Stable download (from `main`): https://github.com/Vain3675/lesson-notes/releases/download/latest/LessonNotes.apk
 - Test download (from `dev`): https://github.com/Vain3675/lesson-notes/releases/download/test/LessonNotes-test.apk
-- Current stable version: 2.1. Version on dev: 2.2 (on-phone Whisper), awaiting a phone test.
+- Current stable version: 2.1. Version on dev: 3.0 (on-phone Whisper plus the 3.0 overhaul), not yet tested on a phone.
 
 ## Owner's rules (always follow)
 
@@ -71,9 +71,26 @@ An Android note-taker app for students, inspired by "Summary AI Note Taker". It 
 - **Budget advice given**: put $5 on the Anthropic console, auto-reload off, set a spend limit. Don't use savings.
 - **Business context discussed**: Summary AI charges $8.99/week or $79.99/year with a 3-day trial. RevenueCat 2026 data: about 17% of new subscription apps reach $1k/month within two years, and the average app makes about $72/month after a year. Treat it as learning plus a cheap lottery ticket. If commercialised later: shared-key server, Google Play Billing (15% fee), privacy policy (`PRIVACY.md` is a draft), and sign-in.
 
+## Version 3.0 (on dev)
+
+Built from the owner's "Lesson Notes 3.0" spec (phases 1–7; the spec was cut off partway through phase 7, after "Pinned lessons", so later phases are unknown). The hard rule from that spec: **$0 additional cost**, no new external services, keep BYOK, keep Java, Claude, local Whisper, optional Groq, GitHub Actions and the Android Keystore, and never call Claude usage free.
+
+What 3.0 added:
+- **Recording:** audio is written continuously to `files/session/` (`live.pcm` plus numbered pieces with `.json` metadata) and deleted only after its text is saved. `Draft.recover` turns a crashed session into a lesson and moves untranscribed audio to `files/pending/<lessonId>/`; `PendingJob` transcribes it later and then writes notes. "Save now, transcribe the rest later" uses the same path. Also: AudioRecordingCallback detects a silenced microphone (calls; Android 10+), pauses below 40 MB free storage, warns below 150 MB at start, restores media volume after a crash, and Settings has a battery-optimisation shortcut.
+- **Transcription:** adaptive noise floor; cuts after 400 ms of quiet once a piece is 20 s long, or at the quietest moment of the last 20 s once it reaches 40 s; `[m:ss]` timestamped paragraphs; the Whisper prompt is the subject name plus the last ~350 characters; hallucination filter; model recommendation (Small if 6 GB+ RAM and 8+ cores, else Base); threads = fast cores, 2–4; low-memory guard; catch-up time-left estimate. Shared code is in `Transcriber`, `Chunks` and `Device`.
+- **Notes:** rules prompt (transcript is the source, `[unclear]`, "> 💡 Added:" for anything not from class, "⚠ Check these" section, no repetition, emphasis without exam claims); new styles exam prep, lecture outline, key terms & formulas; per-style max tokens.
+- **Quizzes:** types mc/tf/blank/short (fuzzy matching for blanks, self-grading for short answers so there's no extra API cost), count, difficulty, topic, exam mode, retry missed, score history (`quizHistory`), cost estimate. Saved as `{settings, questions}`; old 2.x quizzes still load.
+- **Flashcards:** `Srs` (simplified SM-2); star, reverse, edit, add, delete; subject decks (long-press a subject chip, or "All"); Anki-style tab-separated export/import through the system file picker; "Write more cards" keeps progress.
+- **Organisation:** pinned lessons sort first, favourites chip, tags (`#tag` search). Subjects remain the folders.
+- **Costs:** quizzes and flashcards now send the notes rather than the transcript when notes exist.
+
+Not done in 3.0, deliberately:
+- **Speaker diarization.** Reliable offline speaker separation needs a separate speaker-embedding model plus clustering; that's a big CPU, memory and download cost for uncertain accuracy on one phone microphone in a classroom. 3.0 does pause-based segmentation with timestamps first, as the spec allowed. Possible next step: an optional small embedding model via whisper.cpp's sherpa/tinydiarize-style approaches, with manual "Speaker 1/2" labels.
+- Folders separate from subjects (subjects already act as folders).
+
 ## Status and next steps
 
-1. **Test 2.2 on a phone** (test download link above): in Settings pick "Whisper on this phone", record 1–2 minutes, check that the model download works, that transcripts appear about every 30 s, the speed on long lessons, and battery use.
-2. If it works: merge `dev` into `main` and push (publishes stable 2.2).
+1. **Test 3.0 on a phone** (test download link above): pick "Whisper on this phone", download the model, record a few minutes with the screen off; try pause/resume, a phone call during recording, stopping with "Save now, transcribe the rest later", a quiz of each type, and flashcard reviews.
+2. If it works: merge `dev` into `main` and push (publishes stable 3.0).
 3. If it's slow: consider the "base" model default (already), fewer threads, or a two-variant build (generic plus fp16/dotprod) for older phones.
 4. Possible later work: speaker labels, audio playback synced to the transcript, translation, home-screen widget, Play Store release.
