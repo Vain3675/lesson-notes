@@ -172,8 +172,9 @@ public class RecordActivity extends Activity {
         if (running) {
             String s = LiveTranscribeService.status();
             int parts = LiveTranscribeService.pendingParts();
-            if (LiveTranscribeService.usesGroq() && !finishing && !LiveTranscribeService.stalled() && parts > 0) {
-                s = "Transcribing the last " + (parts == 1 ? "30 seconds" : parts + " parts") + "…";
+            if (LiveTranscribeService.usesChunks() && !finishing && !LiveTranscribeService.stalled() && parts > 0) {
+                s = parts <= 1 ? "Transcribing the last 30 seconds…"
+                        : (LiveTranscribeService.onPhoneWhisper() ? "Your phone is catching up: " : "Transcribing: ") + parts + " parts waiting…";
             }
             statusView.setText(s);
         } else if (startRequestedAt != 0) {
@@ -181,9 +182,10 @@ public class RecordActivity extends Activity {
         } else if (LiveTranscribeService.startError != null) {
             statusView.setText(LiveTranscribeService.startError);
         } else {
-            statusView.setText(Prefs.hasGroqKey(this)
-                    ? "Transcribed by Whisper. Keeps recording with the screen off."
-                    : "Tip: add a free Groq key in Settings for much better transcripts.");
+            String engine = Prefs.engine(this);
+            statusView.setText(Prefs.ENGINE_LOCAL.equals(engine) ? "Transcribed by Whisper on your phone. Keeps recording with the screen off."
+                    : Prefs.ENGINE_GROQ.equals(engine) ? "Transcribed by Whisper via Groq. Keeps recording with the screen off."
+                    : "Using the phone's built-in recognition. On-phone Whisper in Settings is far more accurate.");
         }
 
         if (!running) {
@@ -221,6 +223,11 @@ public class RecordActivity extends Activity {
     // ---- start and stop ----
 
     private void begin() {
+        begin(null);
+    }
+
+    /** Starts recording. engineOverride picks a transcription engine for this lesson only. */
+    private void begin(String engineOverride) {
         List<String> needed = new ArrayList<>();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             needed.add(Manifest.permission.RECORD_AUDIO);
@@ -241,15 +248,33 @@ public class RecordActivity extends Activity {
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("I understand", (d, w) -> {
                         Prefs.setConsentShown(this);
-                        begin();
+                        begin(engineOverride);
                     })
                     .show();
             return;
         }
-        if (!Prefs.hasGroqKey(this) && !SpeechRecognizer.isRecognitionAvailable(this)) {
+        String engine = engineOverride != null ? engineOverride : Prefs.engine(this);
+        if (Prefs.ENGINE_LOCAL.equals(engine)) {
+            if (!WhisperLocal.supported()) {
+                new AlertDialog.Builder(this)
+                        .setTitle("On-phone Whisper isn't supported here")
+                        .setMessage("This phone's processor is too old for on-phone Whisper. You can use the phone's built-in recognition, "
+                                + "or add a free Groq key in Settings for Whisper in the cloud.")
+                        .setNegativeButton("Open Settings", (d, w) -> startActivity(new Intent(this, SettingsActivity.class)))
+                        .setPositiveButton("Use built-in", (d, w) -> begin(Prefs.ENGINE_PHONE))
+                        .show();
+                return;
+            }
+            if (!WhisperLocal.modelReady(this)) {
+                offerModelDownload();
+                return;
+            }
+        }
+        if (Prefs.ENGINE_GROQ.equals(engine) && !Prefs.hasGroqKey(this)) engine = Prefs.ENGINE_PHONE;
+        if (Prefs.ENGINE_PHONE.equals(engine) && !SpeechRecognizer.isRecognitionAvailable(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("Speech recognition is not available")
-                    .setMessage("This phone has no speech recognition service. Add a free Groq key in Settings to transcribe with Whisper instead.")
+                    .setMessage("This phone has no built-in speech recognition. Choose on-phone Whisper in Settings instead.")
                     .setPositiveButton("OK", null)
                     .show();
             return;
@@ -258,9 +283,60 @@ public class RecordActivity extends Activity {
         Prefs.setLastSubject(this, subject);
         shownLength = -1;
         transcriptView.setText("");
-        LiveTranscribeService.start(this, subject);
+        LiveTranscribeService.start(this, subject, engine);
         startRequestedAt = SystemClock.elapsedRealtime();
         refresh();
+    }
+
+    /** The speech model is a one-time download; offer it before the first on-phone recording. */
+    private void offerModelDownload() {
+        new AlertDialog.Builder(this)
+                .setTitle("Download the speech model")
+                .setMessage("On-phone Whisper needs a one-time " + WhisperLocal.sizeMb(this) + " MB download. Wi-Fi is best. "
+                        + "After that, transcription is free and works offline.")
+                .setNegativeButton("Use built-in this time", (d, w) -> begin(Prefs.ENGINE_PHONE))
+                .setPositiveButton("Download", (d, w) -> downloadModel())
+                .show();
+    }
+
+    private void downloadModel() {
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000);
+        TextView label = new TextView(this);
+        label.setTextColor(getColor(R.color.ink_soft));
+        label.setText("Starting…");
+        label.setPadding(0, Ui.dp(this, 8), 0, 0);
+        boolean[] cancelled = {false};
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Downloading the speech model")
+                .setView(Ui.form(this, bar, label))
+                .setCancelable(false)
+                .setNegativeButton("Cancel", (d, w) -> cancelled[0] = true)
+                .show();
+        Bg.run(() -> {
+            try {
+                WhisperLocal.download(this, new WhisperLocal.Progress() {
+                    @Override public void update(long done, long total) {
+                        Bg.ui(() -> {
+                            if (total > 0) bar.setProgress((int) (done * 1000 / total));
+                            label.setText((done / (1024 * 1024)) + " of " + (total > 0 ? total / (1024 * 1024) : "?") + " MB");
+                        });
+                    }
+                    @Override public boolean cancelled() { return cancelled[0] || isDestroyed(); }
+                });
+                Bg.ui(() -> {
+                    dialog.dismiss();
+                    if (!isDestroyed()) begin();
+                });
+            } catch (Exception e) {
+                Bg.ui(() -> {
+                    dialog.dismiss();
+                    if (!cancelled[0] && !isDestroyed()) {
+                        new AlertDialog.Builder(this).setMessage(Ui.errorText(e)).setPositiveButton("OK", null).show();
+                    }
+                });
+            }
+        });
     }
 
     @Override
@@ -333,7 +409,7 @@ public class RecordActivity extends Activity {
         String all = (LiveTranscribeService.text() + " " + LiveTranscribeService.partialText()).replace(LiveTranscribeService.MARK, "").trim();
         String[] words = all.isEmpty() ? new String[0] : all.split("\\s+");
         if (words.length < 30) {
-            Toast.makeText(this, LiveTranscribeService.usesGroq()
+            Toast.makeText(this, LiveTranscribeService.usesChunks()
                     ? "Not enough has been transcribed yet. Try again in half a minute."
                     : "Not enough has been said yet to catch you up.", Toast.LENGTH_SHORT).show();
             return;

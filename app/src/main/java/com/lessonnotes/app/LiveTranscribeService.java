@@ -39,9 +39,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Records and transcribes a lesson as a foreground service with a "Recording" notification, so it keeps
  * going with the screen off, in other apps, or on other screens of this app until the student stops it.
  *
- * Two engines:
- *  - Groq (when a Groq key is set): records audio, cuts it into ~30 second pieces at pauses in speech,
- *    and sends each piece to Whisper large-v3. Pieces wait on disk and retry if the connection drops.
+ * Three engines:
+ *  - On-phone Whisper (whisper.cpp) and Groq Whisper: record audio, cut it into ~30 second pieces at
+ *    pauses in speech, and transcribe each piece. Groq pieces wait on disk and retry if offline.
  *  - Phone: the phone's own speech recogniser, restarted after every pause in speech.
  *
  * The transcript is saved to a draft every few seconds in case anything crashes.
@@ -67,7 +67,8 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     private final StringBuilder transcript = new StringBuilder();
     private String partial = "";
     private String status = "Starting…";
-    private boolean paused, closed, muted, dirty, finishing, useGroq;
+    private boolean paused, closed, muted, dirty, finishing, chunked;
+    private String engine = Prefs.ENGINE_PHONE;
     private long elapsedMs, resumedAt, startedAt;
     private String subject = "";
     private double cost;
@@ -109,7 +110,9 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     static boolean isRunning() { return instance != null; }
     static boolean isPaused() { return instance != null && instance.paused; }
     static boolean isFinishing() { return instance != null && instance.finishing; }
-    static boolean usesGroq() { return instance != null && instance.useGroq; }
+    /** True when the transcript arrives in ~30 second pieces (Whisper) rather than word by word. */
+    static boolean usesChunks() { return instance != null && instance.chunked; }
+    static boolean onPhoneWhisper() { return instance != null && Prefs.ENGINE_LOCAL.equals(instance.engine); }
     static float level() { return instance == null ? 0 : instance.level; }
     /** Pieces of audio recorded but not yet transcribed. */
     static int pendingParts() { return instance == null ? 0 : instance.pending.get(); }
@@ -149,10 +152,11 @@ public class LiveTranscribeService extends Service implements RecognitionListene
         }
     }
 
-    static void start(Context c, String subject) {
+    static void start(Context c, String subject, String engine) {
         startError = null;
         finishedId = null;
-        c.startForegroundService(new Intent(c, LiveTranscribeService.class).setAction(ACTION_START).putExtra("subject", subject));
+        c.startForegroundService(new Intent(c, LiveTranscribeService.class).setAction(ACTION_START)
+                .putExtra("subject", subject).putExtra("engine", engine));
     }
 
     static void togglePause() { if (instance != null && !instance.finishing) instance.toggle(); }
@@ -212,10 +216,16 @@ public class LiveTranscribeService extends Service implements RecognitionListene
         instance = this;
         String s = intent == null ? null : intent.getStringExtra("subject");
         subject = s == null ? "" : s;
-        useGroq = Prefs.hasGroqKey(this);
+        String requested = intent == null ? null : intent.getStringExtra("engine");
+        engine = requested == null ? Prefs.engine(this) : requested;
+        if (Prefs.ENGINE_LOCAL.equals(engine) && !(WhisperLocal.supported() && WhisperLocal.modelReady(this))) {
+            engine = Prefs.hasGroqKey(this) ? Prefs.ENGINE_GROQ : Prefs.ENGINE_PHONE;
+        }
+        if (Prefs.ENGINE_GROQ.equals(engine) && !Prefs.hasGroqKey(this)) engine = Prefs.ENGINE_PHONE;
+        chunked = !Prefs.ENGINE_PHONE.equals(engine);
         startedAt = System.currentTimeMillis();
         resumedAt = SystemClock.elapsedRealtime();
-        status = useGroq ? "Recording. The transcript fills in every 30 seconds or so." : LISTENING;
+        status = chunked ? "Recording. The transcript fills in every 30 seconds or so." : LISTENING;
         try {
             if (Build.VERSION.SDK_INT >= 30) {
                 startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
@@ -232,12 +242,12 @@ public class LiveTranscribeService extends Service implements RecognitionListene
         }
         wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LessonNotes:recording");
         wakeLock.acquire(6 * 60 * 60 * 1000L);
-        if (useGroq) {
+        if (chunked) {
             chunkDir = new File(getFilesDir(), "chunks");
             chunkDir.mkdirs();
             File[] old = chunkDir.listFiles();
             if (old != null) for (File f : old) f.delete();
-            uploader = new Thread(this::uploadLoop, "groq-upload");
+            uploader = new Thread(this::uploadLoop, "transcribe");
             uploader.start();
         }
         handler.postDelayed(autosave, 5000);
@@ -294,7 +304,7 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     private void maybeFinalize() {
         if (!finishing || closed) return;
         int left = pending.get();
-        if (useGroq && left > 0) {
+        if (chunked && left > 0) {
             status = stalled
                     ? "Waiting to transcribe the last " + (left == 1 ? "part" : left + " parts") + ". " + stallReason
                     : "Transcribing the last " + (left == 1 ? "part" : left + " parts") + "…";
@@ -322,7 +332,7 @@ public class LiveTranscribeService extends Service implements RecognitionListene
             paused = false;
             resumedAt = SystemClock.elapsedRealtime();
             failures = 0;
-            status = useGroq ? "Recording" : LISTENING;
+            status = chunked ? "Recording" : LISTENING;
             startCapture();
         } else {
             elapsedMs += SystemClock.elapsedRealtime() - resumedAt;
@@ -337,7 +347,7 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     }
 
     private void mark() {
-        if (useGroq) {
+        if (chunked) {
             marks.incrementAndGet(); // placed after the text of the piece being recorded now
         } else {
             commitPartial();
@@ -349,7 +359,7 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     }
 
     private void startCapture() {
-        if (useGroq) {
+        if (chunked) {
             capturing = true;
             captureThread = new Thread(this::captureLoop, "capture");
             captureThread.start();
@@ -360,7 +370,7 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     }
 
     private void stopCapture() {
-        if (useGroq) {
+        if (chunked) {
             capturing = false;
             Thread t = captureThread;
             if (t != null) {
@@ -430,9 +440,9 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     private String notificationText() {
         if (finishing) return status;
         if (paused) return "Tap to return to Lesson Notes";
-        if (stalled || (!LISTENING.equals(status) && !useGroq)) return status;
+        if (stalled || (!LISTENING.equals(status) && !chunked)) return status;
         String t = transcript.toString().replace(MARK, "★").trim();
-        if (t.isEmpty()) return useGroq ? "The transcript fills in every 30 seconds or so" : "Listening… Tap to return to Lesson Notes";
+        if (t.isEmpty()) return chunked ? "The transcript fills in every 30 seconds or so" : "Listening… Tap to return to Lesson Notes";
         String[] words = t.split("\\s+");
         StringBuilder sb = new StringBuilder("…");
         for (int i = Math.max(0, words.length - 10); i < words.length; i++) sb.append(' ').append(words[i]);
@@ -563,6 +573,10 @@ public class LiveTranscribeService extends Service implements RecognitionListene
             "thankyouverymuch", "pleasesubscribe", "subtitlesbytheamaraorgcommunity", "okay", "ok"));
 
     private void uploadLoop() {
+        if (Prefs.ENGINE_LOCAL.equals(engine)) {
+            localLoop();
+            return;
+        }
         while (!closed) {
             Chunk c;
             try {
@@ -620,6 +634,49 @@ public class LiveTranscribeService extends Service implements RecognitionListene
         }
     }
 
+    /** On-phone Whisper: transcribe each piece in order on this thread. */
+    private void localLoop() {
+        WhisperLocal whisper = null;
+        String loadError = null;
+        try {
+            whisper = new WhisperLocal(WhisperLocal.modelFile(this));
+        } catch (Exception e) {
+            loadError = Ui.errorText(e);
+            String msg = loadError;
+            handler.post(() -> setStatus(msg + " Try downloading the model again in Settings."));
+        }
+        try {
+            while (!closed) {
+                Chunk c;
+                try {
+                    c = queue.poll(1, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (c == null) continue;
+                String text = null;
+                String problem = loadError;
+                if (whisper != null && !abandon) {
+                    try {
+                        String prompt = recentWords;
+                        if (prompt.length() > 400) prompt = prompt.substring(prompt.indexOf(' ', prompt.length() - 400) + 1);
+                        text = whisper.transcribePcm(c.pcm, Prefs.whisperLanguage(this), prompt.trim());
+                    } catch (Exception e) {
+                        problem = Ui.errorText(e);
+                    }
+                } else if (abandon) {
+                    problem = "abandoned";
+                }
+                c.pcm.delete();
+                String t = text;
+                String p = problem;
+                handler.post(() -> onChunkDone(c, t, p));
+            }
+        } finally {
+            if (whisper != null) whisper.close();
+        }
+    }
+
     private boolean sleep(long ms) {
         long end = SystemClock.elapsedRealtime() + ms;
         while (SystemClock.elapsedRealtime() < end) {
@@ -667,7 +724,7 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     // ---- Phone engine: recogniser loop ----
 
     private void startListening() {
-        if (paused || closed || useGroq) return;
+        if (paused || closed || chunked) return;
         if (recognizer == null) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(this);

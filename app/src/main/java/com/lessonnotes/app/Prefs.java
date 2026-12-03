@@ -100,6 +100,21 @@ final class Prefs {
     /** The Claude key, or "" if there is none. */
     static String apiKey(Context c) { return getSecret(c, "key"); }
 
+    static final String ENGINE_LOCAL = "local";
+    static final String ENGINE_GROQ = "groq";
+    static final String ENGINE_PHONE = "phone";
+
+    /** Which transcription to use: on-phone Whisper (default), Groq Whisper, or the phone's built-in recognition. */
+    static String engine(Context c) {
+        String e = sp(c).getString("engine", null);
+        if (e == null) e = hasGroqKey(c) ? ENGINE_GROQ : ENGINE_LOCAL;
+        return e;
+    }
+    static void setEngine(Context c, String e) { sp(c).edit().putString("engine", e).apply(); }
+
+    static String whisperModel(Context c) { return sp(c).getString("whisperModel", "base"); }
+    static void setWhisperModel(Context c, String m) { sp(c).edit().putString("whisperModel", m).apply(); }
+
     static boolean hasGroqKey(Context c) { return sp(c).contains("groq"); }
     static void setGroqKey(Context c, String key) throws Exception { putSecret(c, "groq", key); }
     static String groqKey(Context c) { return getSecret(c, "groq"); }

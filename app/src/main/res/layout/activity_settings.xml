@@ -111,19 +111,82 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:layout_marginBottom="6dp"
-                android:text="Groq API key (free)" />
+                android:text="Engine" />
 
-            <EditText
-                android:id="@+id/groqKey"
-                style="@style/Field"
-                android:hint="gsk_..."
-                android:importantForAutofill="no"
-                android:inputType="textPassword"
-                android:maxLines="1" />
+            <Spinner
+                android:id="@+id/engine"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:background="@drawable/field" />
+
+            <LinearLayout
+                android:id="@+id/localGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/Help"
+                    android:text="Free with no account or limits. Runs on your phone, works offline, and audio never leaves the phone. Uses more battery while recording, and long lessons may take a little while to finish after you stop." />
+
+                <TextView
+                    style="@style/Label"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="6dp"
+                    android:text="Model" />
+
+                <Spinner
+                    android:id="@+id/whisperModel"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:background="@drawable/field" />
+
+                <TextView
+                    android:id="@+id/modelStatus"
+                    style="@style/Help" />
+
+                <Button
+                    android:id="@+id/downloadModel"
+                    style="@style/SecondaryButton"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="10dp"
+                    android:text="Download model"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/groqGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/Label"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="6dp"
+                    android:text="Groq API key (free)" />
+
+                <EditText
+                    android:id="@+id/groqKey"
+                    style="@style/Field"
+                    android:hint="gsk_..."
+                    android:importantForAutofill="no"
+                    android:inputType="textPassword"
+                    android:maxLines="1" />
+
+                <TextView
+                    style="@style/Help"
+                    android:text="The most accurate option (Whisper large-v3). Needs a free key from console.groq.com (no card) and internet; about 8 hours of audio a day free. Audio is sent to Groq in 30-second pieces, about 15 MB of data per hour." />
+            </LinearLayout>
 
             <TextView
+                android:id="@+id/phoneHelp"
                 style="@style/Help"
-                android:text="Recommended. With a free key from console.groq.com (no card needed), lessons are transcribed by Whisper large-v3: far more accurate, and reliable with the screen off. Audio is sent to Groq in 30-second pieces, about 15 MB of data per hour. Without a key, the phone's built-in speech recognition is used." />
+                android:text="Uses the phone's own speech recognition. Free, but the least accurate, and some phones stop it when the screen is off." />
 
             <TextView
                 style="@style/Label"
