@@ -34,3 +34,12 @@ jobs:
         run: |
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest LessonNotes.apk --title "Lesson Notes APK" --notes "Built from commit ${{ github.sha }}. Download LessonNotes.apk and open it on your phone."
+      - name: Publish test APK from dev
+        if: github.ref == 'refs/heads/dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp LessonNotes.apk LessonNotes-test.apk
+          gh release delete test --yes --cleanup-tag || true
+          gh release create test LessonNotes-test.apk --prerelease --target dev --title "Lesson Notes test build" --notes "Test build from the dev branch (commit ${{ github.sha }}). May have bugs. The stable version is at the latest release."
+
