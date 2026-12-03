@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, dev]
   workflow_dispatch:
 
 permissions:
@@ -25,9 +25,10 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk LessonNotes.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: LessonNotes-apk
+          name: LessonNotes-${{ github.ref_name }}-apk
           path: LessonNotes.apk
       - name: Publish APK as a release
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
