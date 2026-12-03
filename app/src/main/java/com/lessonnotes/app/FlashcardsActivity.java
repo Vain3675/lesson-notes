@@ -44,6 +44,8 @@ public class FlashcardsActivity extends Activity {
     private String subject; // subject-deck mode
     private String title = "";
     private final List<Srs.Card> cards = new ArrayList<>();
+    /** Lessons whose cards are loaded, so a lesson whose last card is deleted is still saved. */
+    private final Set<String> deckLessons = new HashSet<>();
     private final List<Srs.Card> session = new ArrayList<>();
     private Srs.Card current;
     private String mode = REVIEW;
@@ -132,7 +134,10 @@ public class FlashcardsActivity extends Activity {
             for (Store.Lesson l : Store.all(this)) {
                 if (!subject.isEmpty() && !subject.equals(l.subject)) continue;
                 List<Srs.Card> cs = Srs.parse(l.cards, l.id);
-                if (!cs.isEmpty()) lessons++;
+                if (!cs.isEmpty()) {
+                    lessons++;
+                    deckLessons.add(l.id);
+                }
                 cards.addAll(cs);
             }
             title = cards.size() + " cards from " + lessons + (lessons == 1 ? " lesson" : " lessons");
@@ -150,6 +155,7 @@ public class FlashcardsActivity extends Activity {
         Map<String, List<Srs.Card>> byLesson = new LinkedHashMap<>();
         for (Srs.Card c : cards) byLesson.computeIfAbsent(c.lessonId, k -> new ArrayList<>()).add(c);
         if (id != null) byLesson.putIfAbsent(id, new ArrayList<>());
+        for (String lessonId : deckLessons) byLesson.putIfAbsent(lessonId, new ArrayList<>());
         for (Map.Entry<String, List<Srs.Card>> e : byLesson.entrySet()) {
             if (e.getKey() == null) continue;
             String json = Srs.toJson(e.getValue());
