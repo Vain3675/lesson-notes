@@ -12,6 +12,7 @@ import android.graphics.drawable.Icon;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.AudioRecordingConfiguration;
 import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Bundle;
@@ -25,12 +26,17 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
+import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashSet;
-import java.util.Locale;
-import java.util.Set;
+import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,12 +45,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Records and transcribes a lesson as a foreground service with a "Recording" notification, so it keeps
  * going with the screen off, in other apps, or on other screens of this app until the student stops it.
  *
- * Three engines:
- *  - On-phone Whisper (whisper.cpp) and Groq Whisper: record audio, cut it into ~30 second pieces at
- *    pauses in speech, and transcribe each piece. Groq pieces wait on disk and retry if offline.
- *  - Phone: the phone's own speech recogniser, restarted after every pause in speech.
- *
- * The transcript is saved to a draft every few seconds in case anything crashes.
+ * Whisper engines (on the phone, or Groq): audio is written to disk continuously, cut into 20–40 second
+ * pieces at pauses in speech, and each piece is transcribed in order. Every piece stays on disk until its
+ * text is saved, so a crash loses at most the last second of audio. The phone engine uses the phone's own
+ * speech recogniser and keeps no audio. The transcript is saved to a draft every few seconds.
  */
 public class LiveTranscribeService extends Service implements RecognitionListener {
     static final String MARK = "[★ marked important]";
@@ -55,6 +59,8 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     private static final String CHANNEL = "recording";
     private static final int NOTIFICATION_ID = 1;
     private static final String LISTENING = "Listening…";
+    private static final int RATE = AudioCodec.RATE;
+    private static final int FRAME = RATE / 10; // 100 ms
 
     private static LiveTranscribeService instance;
     private static Runnable listener;
@@ -74,28 +80,25 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     private double cost;
     private volatile float level;
     private PowerManager.WakeLock wakeLock;
+    private File sessionDir;
 
     // Phone engine
     private SpeechRecognizer recognizer;
     private int failures;
+    private int lastStampSec = -1000;
 
-    // Groq engine
-    private static final class Chunk {
-        File pcm;
-        int marks;
-        int seconds;
-        float voiced;
-    }
-
-    private final LinkedBlockingQueue<Chunk> queue = new LinkedBlockingQueue<>();
-    private final AtomicInteger pending = new AtomicInteger();
+    // Whisper engines
+    private final LinkedBlockingQueue<Chunks.Chunk> queue = new LinkedBlockingQueue<>();
+    private final AtomicInteger pendingSec = new AtomicInteger();
+    private final AtomicInteger pendingParts = new AtomicInteger();
     private final AtomicInteger marks = new AtomicInteger();
-    private volatile boolean capturing, stalled, abandon;
-    private volatile String recentWords = "";
+    private volatile boolean capturing, stalled, deferRest, silenced;
+    private volatile double speed = -1;
+    private volatile String recentText = "";
     private String stallReason = "";
-    private Thread captureThread, uploader;
-    private File chunkDir;
+    private long capturedSamples;
     private int seq;
+    private Thread captureThread, worker;
 
     private final Runnable listen = this::startListening;
     private final Runnable autosave = new Runnable() {
@@ -110,14 +113,22 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     static boolean isRunning() { return instance != null; }
     static boolean isPaused() { return instance != null && instance.paused; }
     static boolean isFinishing() { return instance != null && instance.finishing; }
-    /** True when the transcript arrives in ~30 second pieces (Whisper) rather than word by word. */
+    static float level() { return instance == null ? 0 : instance.level; }
+    /** True when the transcript arrives in pieces (Whisper) rather than word by word. */
     static boolean usesChunks() { return instance != null && instance.chunked; }
     static boolean onPhoneWhisper() { return instance != null && Prefs.ENGINE_LOCAL.equals(instance.engine); }
-    static float level() { return instance == null ? 0 : instance.level; }
-    /** Pieces of audio recorded but not yet transcribed. */
-    static int pendingParts() { return instance == null ? 0 : instance.pending.get(); }
-    /** True when the last upload attempt failed (offline, rate-limited or key problem). */
+    static int pendingParts() { return instance == null ? 0 : instance.pendingParts.get(); }
+    static int pendingSeconds() { return instance == null ? 0 : instance.pendingSec.get(); }
+    /** Estimated seconds until the transcript catches up, or -1 if unknown. */
+    static int etaSeconds() {
+        LiveTranscribeService s = instance;
+        if (s == null || s.speed < 0) return -1;
+        return (int) Math.ceil(s.pendingSec.get() * s.speed);
+    }
+    /** True when the last transcription attempt failed (offline, rate-limited, key or model problem). */
     static boolean stalled() { return instance != null && instance.stalled; }
+    /** True while a call or another app has taken the microphone. */
+    static boolean silenced() { return instance != null && instance.silenced; }
     static long elapsedMs() {
         LiveTranscribeService s = instance;
         if (s == null) return 0;
@@ -163,8 +174,8 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     static void markImportant() { if (instance != null && !instance.finishing) instance.mark(); }
 
     /**
-     * Stops recording. The lesson is saved once the last pieces are transcribed; listen for
-     * consumeFinished() to get its ID. Notes are started automatically when a Claude key is set.
+     * Stops recording. The lesson is saved once the last pieces are transcribed (or straight away with
+     * finishLater); consumeFinished() then gives its ID. Notes start automatically when a Claude key is set.
      */
     static void finish() {
         LiveTranscribeService s = instance;
@@ -180,20 +191,56 @@ public class LiveTranscribeService extends Service implements RecognitionListene
         s.maybeFinalize();
     }
 
-    /** While finishing offline: save now and leave out the pieces that couldn't be transcribed. */
-    static void abandonPending() {
-        if (instance != null) instance.abandon = true;
+    /** While finishing: save the lesson now and transcribe the remaining audio in the background. */
+    static void finishLater() {
+        LiveTranscribeService s = instance;
+        if (s == null || !s.finishing || s.deferRest) return;
+        s.deferRest = true;
+        s.status = "Saving the lesson…";
+        s.notifyListener();
+        if (s.worker == null || !s.worker.isAlive()) s.finalizeLesson();
     }
 
     static void discard(Context c) {
         LiveTranscribeService s = instance;
         if (s == null) return;
+        s.closed = true;
         s.stopCapture();
         Draft.delete(c);
         s.shutdown();
     }
 
-    // ---- service ----
+    /** After a crash: keeps audio that was being captured as the last saved piece, if it's long enough. */
+    static void salvageLiveAudio(Context c) {
+        File dir = Draft.dir(c);
+        File live = new File(dir, "live.pcm");
+        if (!live.exists()) return;
+        try {
+            if (live.length() >= RATE * 2) {
+                int startSec = 0;
+                int nextSeq = 0;
+                try {
+                    JSONObject o = new JSONObject(new String(Files.readAllBytes(new File(dir, "live.json").toPath()), StandardCharsets.UTF_8));
+                    startSec = o.optInt("startSec");
+                    nextSeq = o.optInt("seq");
+                } catch (Exception ignored) {
+                }
+                for (Chunks.Chunk ch : Chunks.list(dir)) nextSeq = Math.max(nextSeq, ch.seq + 1);
+                Chunks.Chunk ch = new Chunks.Chunk();
+                ch.seq = nextSeq;
+                ch.pcm = new File(dir, Chunks.name(nextSeq) + ".pcm");
+                ch.startSec = startSec;
+                ch.seconds = Math.round(live.length() / (2f * RATE));
+                ch.voiced = 1;
+                if (live.renameTo(ch.pcm)) Chunks.writeMeta(ch);
+            }
+        } finally {
+            live.delete();
+            new File(dir, "live.json").delete();
+        }
+    }
+
+    // ---- service lifecycle ----
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -209,11 +256,13 @@ public class LiveTranscribeService extends Service implements RecognitionListene
         }
         if (instance == this) return START_NOT_STICKY;
 
+        // Anything left from a session that crashed becomes its own lesson before we reuse the folder.
+        Draft.recover(this);
+
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Recording", NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         getSystemService(NotificationManager.class).createNotificationChannel(ch);
 
-        instance = this;
         String s = intent == null ? null : intent.getStringExtra("subject");
         subject = s == null ? "" : s;
         String requested = intent == null ? null : intent.getStringExtra("engine");
@@ -223,9 +272,12 @@ public class LiveTranscribeService extends Service implements RecognitionListene
         }
         if (Prefs.ENGINE_GROQ.equals(engine) && !Prefs.hasGroqKey(this)) engine = Prefs.ENGINE_PHONE;
         chunked = !Prefs.ENGINE_PHONE.equals(engine);
+        sessionDir = Draft.dir(this);
+
+        instance = this;
         startedAt = System.currentTimeMillis();
         resumedAt = SystemClock.elapsedRealtime();
-        status = chunked ? "Recording. The transcript fills in every 30 seconds or so." : LISTENING;
+        status = chunked ? "Recording" : LISTENING;
         try {
             if (Build.VERSION.SDK_INT >= 30) {
                 startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
@@ -241,14 +293,11 @@ public class LiveTranscribeService extends Service implements RecognitionListene
             return START_NOT_STICKY;
         }
         wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LessonNotes:recording");
-        wakeLock.acquire(6 * 60 * 60 * 1000L);
+        wakeLock.acquire(8 * 60 * 60 * 1000L);
+        saveDraft();
         if (chunked) {
-            chunkDir = new File(getFilesDir(), "chunks");
-            chunkDir.mkdirs();
-            File[] old = chunkDir.listFiles();
-            if (old != null) for (File f : old) f.delete();
-            uploader = new Thread(this::uploadLoop, "transcribe");
-            uploader.start();
+            worker = new Thread(this::transcribeLoop, "transcribe");
+            worker.start();
         }
         handler.postDelayed(autosave, 5000);
         startCapture();
@@ -260,13 +309,15 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         if (!closed && instance == this) {
-            // Stopped by the system: keep what was transcribed so the next launch can recover it.
+            // Stopped by the system: keep the transcript and audio so the next launch can recover them.
+            capturing = false;
+            joinCapture();
             commitPartial();
             saveDraft();
         }
         closed = true;
         capturing = false;
-        if (uploader != null) uploader.interrupt();
+        if (worker != null) worker.interrupt();
         stopRecognition();
         setMuted(false);
         releaseWakeLock();
@@ -282,14 +333,10 @@ public class LiveTranscribeService extends Service implements RecognitionListene
         closed = true;
         capturing = false;
         handler.removeCallbacksAndMessages(null);
-        if (uploader != null) uploader.interrupt();
+        if (worker != null) worker.interrupt();
         stopRecognition();
         setMuted(false);
         releaseWakeLock();
-        if (chunkDir != null) {
-            File[] files = chunkDir.listFiles();
-            if (files != null) for (File f : files) f.delete();
-        }
         instance = null;
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
@@ -302,25 +349,46 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     }
 
     private void maybeFinalize() {
-        if (!finishing || closed) return;
-        int left = pending.get();
+        if (!finishing || closed || deferRest) return;
+        int left = pendingParts.get();
         if (chunked && left > 0) {
-            status = stalled
-                    ? "Waiting to transcribe the last " + (left == 1 ? "part" : left + " parts") + ". " + stallReason
-                    : "Transcribing the last " + (left == 1 ? "part" : left + " parts") + "…";
+            int eta = etaSeconds();
+            String amount = Chunks.clock(pendingSec.get()) + " of audio";
+            status = stalled ? "Waiting to transcribe the last " + amount + ". " + stallReason
+                    : "Transcribing the last " + amount + (eta > 0 ? ", about " + friendly(eta) + " left" : "") + "…";
             updateNotification();
             notifyListener();
             return;
         }
+        finalizeLesson();
+    }
+
+    private static String friendly(int sec) {
+        return sec < 60 ? sec + " seconds" : (sec + 59) / 60 + (sec < 120 ? " minute" : " minutes");
+    }
+
+    /** Saves the lesson. Audio not yet transcribed moves with it and is transcribed in the background. */
+    private void finalizeLesson() {
+        if (closed) return;
+        closed = true;
+        capturing = false;
+        if (worker != null) worker.interrupt();
         commitPartial();
-        for (int i = marks.getAndSet(0); i > 0; i--) append(MARK);
+        for (int i = marks.getAndSet(0); i > 0; i--) appendInline(MARK);
         String text = transcript.toString().trim();
+        boolean hasAudio = !Chunks.list(sessionDir).isEmpty();
         String id = "";
-        if (!text.replace(MARK, "").trim().isEmpty()) {
+        if (!text.replace(MARK, "").trim().isEmpty() || hasAudio) {
             Store.Lesson l = Store.create(this, null, text, (int) (elapsedMs / 1000), subject, "lesson");
-            Store.addCost(this, l.id, cost);
+            int moved = Draft.moveAudio(this, l.id);
+            double c = cost;
+            Store.update(this, l.id, x -> {
+                x.costUsd += c;
+                x.pendingSec = moved;
+            });
             id = l.id;
-            if (Prefs.hasApiKey(this)) NotesJob.start(this, id, Prefs.style(this));
+            if (moved > 0) PendingJob.start(this, id);
+            else if (Prefs.hasApiKey(this)) NotesJob.start(this, id, Prefs.style(this));
         }
         finishedId = id;
         Draft.delete(this);
@@ -351,7 +419,7 @@ public class LiveTranscribeService extends Service implements RecognitionListene
             marks.incrementAndGet(); // placed after the text of the piece being recorded now
         } else {
             commitPartial();
-            append(MARK);
+            appendInline(MARK);
         }
         dirty = true;
         Toast.makeText(this, "Marked as important", Toast.LENGTH_SHORT).show();
@@ -372,19 +440,23 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     private void stopCapture() {
         if (chunked) {
             capturing = false;
-            Thread t = captureThread;
-            if (t != null) {
-                try {
-                    t.join(3000);
-                } catch (InterruptedException ignored) {
-                }
-            }
-            captureThread = null;
+            joinCapture();
         } else {
             stopRecognition();
             commitPartial();
         }
         level = 0;
+    }
+
+    private void joinCapture() {
+        Thread t = captureThread;
+        if (t != null) {
+            try {
+                t.join(3000);
+            } catch (InterruptedException ignored) {
+            }
+        }
+        captureThread = null;
     }
 
     private void notifyListener() {
@@ -393,22 +465,46 @@ public class LiveTranscribeService extends Service implements RecognitionListene
 
     private void saveDraft() {
         String text = transcript.toString() + (partial.isEmpty() ? "" : " " + partial);
-        Draft.save(this, text, elapsedMs(), startedAt, subject, cost);
+        Draft.save(this, text, elapsedMs(), startedAt, subject, cost, marks.get());
         dirty = false;
     }
 
     private void commitPartial() {
-        append(partial);
+        if (!partial.isEmpty()) appendPhone(partial);
         partial = "";
     }
 
-    private void append(String text) {
+    /** Adds text to the current paragraph. */
+    private void appendInline(String text) {
         if (text == null || text.isEmpty()) return;
         if (transcript.length() > 0) transcript.append(' ');
         transcript.append(text);
+        changed();
+    }
+
+    /** Starts a new timestamped paragraph. */
+    private void appendParagraph(int sec, String text) {
+        if (transcript.length() > 0) transcript.append("\n\n");
+        transcript.append(Chunks.stamp(sec)).append(' ').append(text);
+        changed();
+    }
+
+    /** Phone engine: a new timestamped paragraph about once a minute. */
+    private void appendPhone(String text) {
+        if (text.isEmpty()) return;
+        int sec = (int) (elapsedMs() / 1000);
+        if (sec - lastStampSec >= 60) {
+            lastStampSec = sec;
+            appendParagraph(sec, text);
+        } else {
+            appendInline(text);
+        }
+    }
+
+    private void changed() {
         dirty = true;
         int from = Math.max(0, transcript.length() - 600);
-        recentWords = transcript.substring(from).replace(MARK, "");
+        recentText = transcript.substring(from);
     }
 
     // ---- notification ----
@@ -420,7 +516,7 @@ public class LiveTranscribeService extends Service implements RecognitionListene
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_mic)
                 .setColor(getColor(R.color.rec))
-                .setContentTitle(finishing ? "Saving recording" : paused ? "Recording paused" : "Recording")
+                .setContentTitle(finishing ? "Saving recording" : paused ? "Recording paused" : silenced ? "Recording: microphone busy" : "Recording")
                 .setContentText(notificationText())
                 .setContentIntent(open)
                 .setOngoing(true)
@@ -440,8 +536,8 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     private String notificationText() {
         if (finishing) return status;
         if (paused) return "Tap to return to Lesson Notes";
-        if (stalled || (!LISTENING.equals(status) && !chunked)) return status;
-        String t = transcript.toString().replace(MARK, "★").trim();
+        if (silenced || stalled || (!LISTENING.equals(status) && !"Recording".equals(status))) return status;
+        String t = Chunks.stripTimestamps(transcript.toString()).replace(MARK, "★").trim();
         if (t.isEmpty()) return chunked ? "The transcript fills in every 30 seconds or so" : "Listening… Tap to return to Lesson Notes";
         String[] words = t.split("\\s+");
         StringBuilder sb = new StringBuilder("…");
@@ -466,64 +562,156 @@ public class LiveTranscribeService extends Service implements RecognitionListene
         notifyListener();
     }
 
-    // ---- Groq engine: capture ----
+    // ---- Whisper engines: capture ----
 
     private void captureLoop() {
-        int rate = AudioCodec.RATE;
-        int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord rec;
         try {
-            rec = new AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT, Math.max(min * 4, rate * 2));
+            rec = new AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, Math.max(min * 4, RATE * 2));
         } catch (RuntimeException e) {
-            handler.post(() -> setStatus("The microphone could not be opened. Is another app using it?"));
+            micProblem("The microphone could not be opened. Is another app using it?");
             return;
         }
         if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
             rec.release();
-            handler.post(() -> setStatus("The microphone could not be opened. Is another app using it?"));
+            micProblem("The microphone could not be opened. Is another app using it?");
             return;
         }
-        short[] frame = new short[rate / 10];
-        short[] buf = new short[rate * 42];
-        int n = 0, frames = 0, voiced = 0;
-        double sum = 0;
+        AudioManager.AudioRecordingCallback callback = null;
+        if (Build.VERSION.SDK_INT >= 29) {
+            int session = rec.getAudioSessionId();
+            callback = new AudioManager.AudioRecordingCallback() {
+                @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> configs) {
+                    for (AudioRecordingConfiguration cfg : configs) {
+                        if (cfg.getClientAudioSessionId() == session) {
+                            boolean s = cfg.isClientSilenced();
+                            if (s != silenced) {
+                                silenced = s;
+                                handler.post(() -> setStatus(s ? "A call or another app is using the microphone. Recording continues when it's free."
+                                        : "Recording"));
+                            }
+                        }
+                    }
+                }
+            };
+            rec.registerAudioRecordingCallback(getMainExecutor(), callback);
+        }
+
+        short[] frame = new short[FRAME];
+        short[] buf = new short[RATE * 42];
+        float[] rms = new float[420];
+        int n = 0, frames = 0;
+        float noise = -1;
+        File live = new File(sessionDir, "live.pcm");
+        OutputStream liveOut = null;
+        byte[] bytes = new byte[FRAME * 2];
+        long framesSinceCheck = 0;
         try {
+            liveOut = openLive(live, (int) (capturedSamples / RATE));
             rec.startRecording();
             while (capturing) {
-                int r = rec.read(frame, 0, frame.length);
+                int r = rec.read(frame, 0, FRAME);
                 if (r <= 0) {
                     SystemClock.sleep(20);
                     continue;
                 }
-                double rms = rms(frame, r);
-                level = (float) Math.min(1.0, Math.log10(1 + rms) / 3.6);
-                if (n + r > buf.length) {
-                    cut(buf, n, frames, voiced);
-                    n = 0;
-                    frames = 0;
-                    voiced = 0;
-                    sum = 0;
-                }
+                double e = rmsOf(frame, r);
+                level = (float) Math.min(1.0, Math.log10(1 + e) / 3.6);
+                // Background noise level, quick to fall and slow to rise.
+                if (noise < 0) noise = (float) e;
+                else if (e < noise) noise = noise * 0.7f + (float) e * 0.3f;
+                else noise = noise * 0.995f + (float) e * 0.005f;
+
                 System.arraycopy(frame, 0, buf, n, r);
                 n += r;
-                frames++;
-                sum += rms;
-                if (rms > 200) voiced++;
-                double secs = n / (double) rate;
-                boolean quiet = rms < Math.max(120, (sum / frames) * 0.45);
-                if ((secs >= 25 && quiet) || secs >= 40) {
-                    cut(buf, n, frames, voiced);
-                    n = 0;
-                    frames = 0;
-                    voiced = 0;
-                    sum = 0;
+                rms[frames++] = (float) e;
+                capturedSamples += r;
+                if (liveOut != null) {
+                    for (int i = 0; i < r; i++) {
+                        bytes[2 * i] = (byte) frame[i];
+                        bytes[2 * i + 1] = (byte) (frame[i] >> 8);
+                    }
+                    liveOut.write(bytes, 0, r * 2);
+                    if (frames % 10 == 0) liveOut.flush();
+                }
+                if (++framesSinceCheck >= 300) {
+                    framesSinceCheck = 0;
+                    if (Device.freeStorageMb(this) < 40) {
+                        handler.post(() -> {
+                            if (!paused) toggle();
+                            status = "Paused: the phone is almost out of storage. Free some space, then resume.";
+                            updateNotification();
+                            notifyListener();
+                        });
+                        break;
+                    }
+                }
+
+                float threshold = Math.max(150f, noise * 2.5f);
+                int cutFrame = -1;
+                if (frames >= 200 && frames >= 4) {
+                    // At least 20 s: cut after 400 ms of quiet.
+                    boolean quiet = true;
+                    for (int i = frames - 4; i < frames; i++) if (rms[i] > threshold) quiet = false;
+                    if (quiet) cutFrame = frames - 2;
+                }
+                if (cutFrame < 0 && frames >= 400) {
+                    // 40 s without a pause: cut at the quietest moment of the last 20 s.
+                    float best = Float.MAX_VALUE;
+                    for (int i = 200; i < frames - 2; i++) {
+                        float s = rms[i] + rms[i + 1] + rms[i + 2];
+                        if (s < best) {
+                            best = s;
+                            cutFrame = i + 1;
+                        }
+                    }
+                    if (cutFrame < 0) cutFrame = frames;
+                }
+                if (cutFrame > 0) {
+                    int cutSamples = Math.min(n, cutFrame * FRAME);
+                    int voiced = 0;
+                    for (int i = 0; i < cutFrame && i < frames; i++) if (rms[i] > threshold) voiced++;
+                    int startSec = (int) ((capturedSamples - n) / RATE);
+                    saveChunk(buf, cutSamples, voiced / (float) Math.max(1, cutFrame), startSec);
+                    // Keep what came after the cut for the next piece.
+                    int rest = n - cutSamples;
+                    System.arraycopy(buf, cutSamples, buf, 0, rest);
+                    int restFrames = frames - cutFrame;
+                    System.arraycopy(rms, cutFrame, rms, 0, Math.max(0, restFrames));
+                    n = rest;
+                    frames = Math.max(0, restFrames);
+                    if (liveOut != null) liveOut.close();
+                    liveOut = openLive(live, (int) ((capturedSamples - n) / RATE));
+                    if (liveOut != null && n > 0) {
+                        byte[] restBytes = new byte[n * 2];
+                        for (int i = 0; i < n; i++) {
+                            restBytes[2 * i] = (byte) buf[i];
+                            restBytes[2 * i + 1] = (byte) (buf[i] >> 8);
+                        }
+                        liveOut.write(restBytes);
+                    }
                 }
             }
-            if (n > rate / 2) cut(buf, n, frames, voiced);
+            if (n > RATE / 2) {
+                int voiced = 0;
+                float threshold = Math.max(150f, noise * 2.5f);
+                for (int i = 0; i < frames; i++) if (rms[i] > threshold) voiced++;
+                saveChunk(buf, n, voiced / (float) Math.max(1, frames), (int) ((capturedSamples - n) / RATE));
+            }
+        } catch (IOException e) {
+            micProblem("Audio could not be saved. Is the phone out of storage?");
         } catch (RuntimeException e) {
-            handler.post(() -> setStatus("The microphone stopped unexpectedly. Pause and resume to try again."));
+            micProblem("The microphone stopped unexpectedly. Pause and resume to try again.");
         } finally {
+            try {
+                if (liveOut != null) liveOut.close();
+            } catch (IOException ignored) {
+            }
+            live.delete();
+            new File(sessionDir, "live.json").delete();
+            if (callback != null && Build.VERSION.SDK_INT >= 29) rec.unregisterAudioRecordingCallback(callback);
             try {
                 rec.stop();
             } catch (RuntimeException ignored) {
@@ -533,189 +721,151 @@ public class LiveTranscribeService extends Service implements RecognitionListene
         }
     }
 
-    private static double rms(short[] s, int n) {
+    private OutputStream openLive(File live, int startSec) {
+        try {
+            JSONObject o = new JSONObject().put("startSec", startSec).put("seq", seq);
+            Files.write(new File(sessionDir, "live.json").toPath(), o.toString().getBytes(StandardCharsets.UTF_8));
+            return new BufferedOutputStream(new FileOutputStream(live, false), 64 * 1024);
+        } catch (Exception e) {
+            return null; // recording continues; only crash recovery of the newest seconds is lost
+        }
+    }
+
+    private void micProblem(String msg) {
+        handler.post(() -> setStatus(msg));
+    }
+
+    private static double rmsOf(short[] s, int n) {
         double acc = 0;
         for (int i = 0; i < n; i++) acc += (double) s[i] * s[i];
         return Math.sqrt(acc / Math.max(1, n));
     }
 
     /** Saves a piece of audio and queues it for transcription. Near-silent pieces are skipped. */
-    private void cut(short[] buf, int n, int frames, int voiced) {
-        float voicedFraction = frames == 0 ? 0 : voiced / (float) frames;
+    private void saveChunk(short[] buf, int n, float voicedFraction, int startSec) throws IOException {
         if (voicedFraction < 0.03f) return;
+        short[] audio = java.util.Arrays.copyOf(buf, n);
         // Bring quiet recordings (a teacher across the room) up to a healthy level.
         int peak = 1;
-        for (int i = 0; i < n; i++) peak = Math.max(peak, Math.abs((int) buf[i]));
+        for (int i = 0; i < n; i++) peak = Math.max(peak, Math.abs((int) audio[i]));
         float gain = Math.min(6f, 26000f / peak);
         if (gain > 1.2f) {
-            for (int i = 0; i < n; i++) buf[i] = (short) Math.max(-32768, Math.min(32767, Math.round(buf[i] * gain)));
+            for (int i = 0; i < n; i++) audio[i] = (short) Math.max(-32768, Math.min(32767, Math.round(audio[i] * gain)));
         }
-        Chunk c = new Chunk();
-        c.pcm = new File(chunkDir, (seq++) + ".pcm");
-        c.seconds = Math.round(n / (float) AudioCodec.RATE);
+        Chunks.Chunk c = new Chunks.Chunk();
+        c.seq = seq++;
+        c.pcm = new File(sessionDir, Chunks.name(c.seq) + ".pcm");
+        c.seconds = Math.round(n / (float) RATE);
+        c.startSec = startSec;
         c.voiced = voicedFraction;
-        try {
-            AudioCodec.writePcm(buf, n, c.pcm);
-        } catch (Exception e) {
-            handler.post(() -> setStatus("The phone is out of storage space, so part of the lesson was lost."));
-            return;
-        }
         c.marks = marks.getAndSet(0);
-        pending.incrementAndGet();
+        AudioCodec.writePcm(audio, n, c.pcm);
+        Chunks.writeMeta(c);
+        pendingParts.incrementAndGet();
+        pendingSec.addAndGet(c.seconds);
         queue.offer(c);
         handler.post(this::notifyListener);
     }
 
-    // ---- Groq engine: upload ----
+    // ---- Whisper engines: transcription ----
 
-    private static final Set<String> HALLUCINATIONS = new HashSet<>(Arrays.asList(
-            "thankyou", "thanks", "thanksforwatching", "thankyouforwatching", "you", "bye", "byebye", "thankyousomuch",
-            "thankyouverymuch", "pleasesubscribe", "subtitlesbytheamaraorgcommunity", "okay", "ok"));
-
-    private void uploadLoop() {
-        if (Prefs.ENGINE_LOCAL.equals(engine)) {
-            localLoop();
-            return;
-        }
-        while (!closed) {
-            Chunk c;
-            try {
-                c = queue.poll(1, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                return;
-            }
-            if (c == null) continue;
-            String text = null;
-            String problem = null;
-            long backoff = 4000;
-            while (!closed) {
-                if (abandon) {
-                    problem = "abandoned";
-                    break;
-                }
-                File audio = null;
-                try {
-                    String mime = "audio/mp4";
-                    audio = new File(chunkDir, c.pcm.getName().replace(".pcm", ".m4a"));
-                    try {
-                        AudioCodec.encodeM4a(c.pcm, audio);
-                    } catch (Exception e) {
-                        audio.delete();
-                        audio = new File(chunkDir, c.pcm.getName().replace(".pcm", ".wav"));
-                        AudioCodec.writeWav(c.pcm, audio);
-                        mime = "audio/wav";
-                    }
-                    String prompt = recentWords;
-                    if (prompt.length() > 400) prompt = prompt.substring(prompt.indexOf(' ', prompt.length() - 400) + 1);
-                    text = GroqClient.transcribe(Prefs.groqKey(this), audio, mime, Prefs.whisperLanguage(this), prompt.trim());
-                    stalled = false;
-                    break;
-                } catch (GroqClient.Rejected e) {
-                    problem = e.getMessage();
-                    break;
-                } catch (GroqClient.AuthException e) {
-                    stalledStatus(e.getMessage());
-                    if (!sleep(15_000)) return;
-                } catch (GroqClient.RateLimited e) {
-                    stalledStatus("Groq's free limit was reached for now; the transcript will catch up shortly.");
-                    if (!sleep(e.waitMs)) return;
-                } catch (Exception e) {
-                    stalledStatus("No connection. The transcript will catch up when you're back online.");
-                    if (!sleep(backoff)) return;
-                    backoff = Math.min(backoff * 2, 60_000);
-                } finally {
-                    if (audio != null) audio.delete();
-                }
-            }
-            c.pcm.delete();
-            String t = text;
-            String p = problem;
-            handler.post(() -> onChunkDone(c, t, p));
-        }
-    }
-
-    /** On-phone Whisper: transcribe each piece in order on this thread. */
-    private void localLoop() {
-        WhisperLocal whisper = null;
-        String loadError = null;
+    private void transcribeLoop() {
+        Transcriber t = null;
         try {
-            whisper = new WhisperLocal(WhisperLocal.modelFile(this));
-        } catch (Exception e) {
-            loadError = Ui.errorText(e);
-            String msg = loadError;
-            handler.post(() -> setStatus(msg + " Try downloading the model again in Settings."));
-        }
-        try {
-            while (!closed) {
-                Chunk c;
+            while (true) {
+                if (deferRest) {
+                    handler.post(this::finalizeLesson);
+                    return;
+                }
+                if (closed) return;
+                Chunks.Chunk c;
                 try {
-                    c = queue.poll(1, TimeUnit.SECONDS);
+                    c = queue.poll(500, TimeUnit.MILLISECONDS);
                 } catch (InterruptedException e) {
+                    if (deferRest) continue;
                     return;
                 }
                 if (c == null) continue;
                 String text = null;
-                String problem = loadError;
-                if (whisper != null && !abandon) {
+                String problem = null;
+                long backoff = 4000;
+                while (!closed && !deferRest) {
                     try {
-                        String prompt = recentWords;
-                        if (prompt.length() > 400) prompt = prompt.substring(prompt.indexOf(' ', prompt.length() - 400) + 1);
-                        text = whisper.transcribePcm(c.pcm, Prefs.whisperLanguage(this), prompt.trim());
-                    } catch (Exception e) {
-                        problem = Ui.errorText(e);
+                        if (t == null) t = Transcriber.open(this, engine);
+                        text = t.transcribe(c.pcm, Chunks.prompt(subject, recentText));
+                        if (t.speed() >= 0) speed = t.speed();
+                        stalled = false;
+                        break;
+                    } catch (GroqClient.Rejected e) {
+                        problem = e.getMessage();
+                        break;
+                    } catch (GroqClient.AuthException e) {
+                        stalledStatus(e.getMessage());
+                        if (!sleep(15_000)) break;
+                    } catch (GroqClient.RateLimited e) {
+                        stalledStatus("Groq's free limit was reached for now; the transcript will catch up shortly.");
+                        if (!sleep(e.waitMs)) break;
+                    } catch (IOException e) {
+                        if (t != null && t.isLocal()) {
+                            problem = Ui.errorText(e);
+                            break;
+                        }
+                        // On-phone model failed to load, or no connection for Groq: keep the audio and retry.
+                        stalledStatus(t == null && Prefs.ENGINE_LOCAL.equals(engine)
+                                ? Ui.errorText(e) : "No connection. The transcript will catch up when you're back online.");
+                        if (!sleep(backoff)) break;
+                        backoff = Math.min(backoff * 2, 60_000);
+                    } catch (RuntimeException e) {
+                        problem = "Part of the audio could not be transcribed.";
+                        break;
                     }
-                } else if (abandon) {
-                    problem = "abandoned";
                 }
-                c.pcm.delete();
-                String t = text;
+                if (text == null && problem == null) continue; // deferred: the audio stays on disk
+                Chunks.delete(c);
+                String tx = text;
                 String p = problem;
-                handler.post(() -> onChunkDone(c, t, p));
+                handler.post(() -> onChunkDone(c, tx, p));
             }
         } finally {
-            if (whisper != null) whisper.close();
+            if (t != null) t.close();
         }
     }
 
     private boolean sleep(long ms) {
         long end = SystemClock.elapsedRealtime() + ms;
         while (SystemClock.elapsedRealtime() < end) {
-            if (closed || abandon) return !closed;
+            if (closed || deferRest) return false;
             try {
                 Thread.sleep(250);
             } catch (InterruptedException e) {
                 return false;
             }
         }
-        return !closed;
+        return true;
     }
 
     private void stalledStatus(String s) {
         stalled = true;
         handler.post(() -> {
             stallReason = s;
-            if (finishing) {
-                maybeFinalize();
-            } else {
-                setStatus(s);
-            }
+            if (finishing) maybeFinalize();
+            else setStatus(s);
         });
     }
 
-    private void onChunkDone(Chunk c, String text, String problem) {
+    private void onChunkDone(Chunks.Chunk c, String text, String problem) {
         if (closed) return;
-        pending.decrementAndGet();
+        pendingParts.decrementAndGet();
+        pendingSec.addAndGet(-c.seconds);
         if (text != null) {
-            String clean = text.trim();
-            String norm = clean.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
-            boolean junk = HALLUCINATIONS.contains(norm) && c.voiced < 0.5f;
-            if (!junk && !clean.isEmpty()) append(clean);
+            String clean = Chunks.clean(text, c.voiced);
+            if (!clean.isEmpty()) appendParagraph(c.startSec, clean);
         } else if (problem != null) {
-            append("[⚠ about " + Math.max(1, c.seconds) + " seconds could not be transcribed]");
+            appendParagraph(c.startSec, "[⚠ about " + Math.max(1, c.seconds) + " seconds could not be transcribed]");
         }
-        for (int i = 0; i < c.marks; i++) append(MARK);
-        if (pending.get() == 0) stalled = false;
-        if (!finishing && !stalled) status = paused ? "Paused" : "Recording";
+        for (int i = 0; i < c.marks; i++) appendInline(MARK);
+        if (pendingParts.get() == 0) stalled = false;
+        if (!finishing && !stalled && !silenced) status = paused ? "Paused" : "Recording";
         updateNotification();
         notifyListener();
         maybeFinalize();
@@ -775,8 +925,19 @@ public class LiveTranscribeService extends Service implements RecognitionListene
             AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC, mute ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, 0);
             muted = mute;
+            Prefs.setMutedByApp(this, mute);
         } catch (RuntimeException ignored) {
         }
+    }
+
+    /** If the app died while it had muted media volume, turn it back on. */
+    static void restoreVolume(Context c) {
+        if (isRunning() || !Prefs.mutedByApp(c)) return;
+        try {
+            ((AudioManager) c.getSystemService(Context.AUDIO_SERVICE)).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
+        } catch (RuntimeException ignored) {
+        }
+        Prefs.setMutedByApp(c, false);
     }
 
     private static String first(Bundle b) {
@@ -789,7 +950,7 @@ public class LiveTranscribeService extends Service implements RecognitionListene
     public void onResults(Bundle results) {
         if (paused || closed) return;
         partial = "";
-        append(first(results));
+        appendPhone(first(results));
         failures = 0;
         status = LISTENING;
         updateNotification();
@@ -825,7 +986,7 @@ public class LiveTranscribeService extends Service implements RecognitionListene
                 restart(50, false);
                 break;
             case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
-                setStatus("Android blocked the microphone. Open Lesson Notes, or add a free Groq key in Settings.");
+                setStatus("Android blocked the microphone. Open Lesson Notes, or switch to Whisper in Settings.");
                 restart(5000, true);
                 break;
             case SpeechRecognizer.ERROR_NETWORK:

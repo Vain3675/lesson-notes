@@ -80,6 +80,17 @@ final class Ui {
         return e;
     }
 
+    static TextView label(Context c, String text) {
+        TextView t = new TextView(c);
+        t.setText(text.toUpperCase(java.util.Locale.getDefault()));
+        t.setTextSize(12);
+        t.setLetterSpacing(0.06f);
+        t.setTextColor(c.getColor(R.color.ink_soft));
+        t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        t.setPadding(0, dp(c, 14), 0, dp(c, 4));
+        return t;
+    }
+
     static TextView note(Context c, String text) {
         TextView t = new TextView(c);
         t.setText(text);

@@ -163,7 +163,7 @@ final class WhisperLocal implements AutoCloseable {
         ByteBuffer bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         float[] audio = new float[bytes.length / 2];
         for (int i = 0; i < audio.length; i++) audio[i] = bb.getShort() / 32768f;
-        int threads = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() - 2));
+        int threads = Device.whisperThreads();
         byte[] out = nativeTranscribe(ctx, audio, threads, language, prompt);
         if (out == null) throw new IOException("Whisper could not transcribe part of the audio.");
         return new String(out, StandardCharsets.UTF_8).trim();

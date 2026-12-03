@@ -66,7 +66,7 @@ final class NotesJob {
             try {
                 long[] last = {0};
                 ClaudeClient.Result r = ClaudeClient.send(key, model,
-                        ClaudeClient.request(model, 16000, system, ClaudeClient.userMessage(user)),
+                        ClaudeClient.request(model, l.isMulti() ? 16000 : Prompts.maxTokens(style), system, ClaudeClient.userMessage(user)),
                         soFar -> {
                             long now = SystemClock.uptimeMillis();
                             if (now - last[0] < 250) return;
@@ -108,7 +108,7 @@ final class NotesJob {
             title = (nl < 0 ? reply.substring(6) : reply.substring(6, nl)).replace("*", "").replace("#", "").trim();
             reply = nl < 0 ? "" : reply.substring(nl + 1).trim();
         }
-        if (r.truncated()) reply += "\n\n*These notes were cut off because they reached the length limit. Try the short summary style.*";
+        if (r.truncated()) reply += "\n\n*These notes were cut off because they reached the length limit. Try the short summary or outline style.*";
         String notes = reply;
         String newTitle = title;
         Store.update(app, id, l -> {

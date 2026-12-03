@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
     private final List<Store.Lesson> shown = new ArrayList<>();
     /** Selected subject, or null for all. */
     private String filter;
+    private static final String FAVORITES = "\u0000favorites";
     private String query = "";
     private RecBar recBar;
     private LinearLayout chips;
@@ -51,7 +52,7 @@ public class MainActivity extends Activity {
         public View getView(int i, View v, ViewGroup parent) {
             if (v == null) v = getLayoutInflater().inflate(R.layout.row_lesson, parent, false);
             Store.Lesson l = shown.get(i);
-            ((TextView) v.findViewById(R.id.title)).setText(l.title);
+            ((TextView) v.findViewById(R.id.title)).setText((l.pinned ? "📌 " : "") + (l.favorite ? "★ " : "") + l.title);
             String preview = l.preview();
             TextView pv = v.findViewById(R.id.preview);
             pv.setText(preview);
@@ -61,7 +62,8 @@ public class MainActivity extends Activity {
             subj.setVisibility(l.subject.isEmpty() ? View.GONE : View.VISIBLE);
             ((TextView) v.findViewById(R.id.meta)).setText(l.shortMeta());
             TextView status = v.findViewById(R.id.status);
-            String state = NotesJob.isRunning(l.id) ? "Writing…" : l.notes.isEmpty() ? "No notes" : "";
+            String state = NotesJob.isRunning(l.id) ? "Writing…" : PendingJob.isRunning(l.id) ? "Transcribing…"
+                    : l.pendingSec > 0 ? "Audio waiting" : l.notes.isEmpty() ? "No notes" : "";
             status.setText(state);
             status.setVisibility(state.isEmpty() ? View.GONE : View.VISIBLE);
             return v;
@@ -109,8 +111,12 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         NotesJob.setListener(onNotes);
+        PendingJob.setListener(onNotes);
         LiveTranscribeService.setListener(onRecording);
-        if (Draft.recover(this) != null) Toast.makeText(this, "An interrupted recording was saved to your lessons.", Toast.LENGTH_LONG).show();
+        LiveTranscribeService.restoreVolume(this);
+        if (Draft.recover(this) != null) {
+            Toast.makeText(this, "A recording that was interrupted has been saved to your lessons.", Toast.LENGTH_LONG).show();
+        }
         recBar.resume();
         refresh();
     }
@@ -119,6 +125,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         NotesJob.clearListener(onNotes);
+        PendingJob.clearListener(onNotes);
         LiveTranscribeService.clearListener(onRecording);
         recBar.pause();
     }
@@ -146,16 +153,27 @@ public class MainActivity extends Activity {
 
     private void buildChips() {
         List<String> subjects = subjects();
-        if (filter != null && !subjects.contains(filter)) filter = null;
+        if (filter != null && !FAVORITES.equals(filter) && !subjects.contains(filter)) filter = null;
         chips.removeAllViews();
         TextView allChip = Ui.chip(this, "All", filter == null);
         allChip.setOnClickListener(v -> select(null));
+        allChip.setOnLongClickListener(v -> {
+            subjectMenu("");
+            return true;
+        });
         chips.addView(allChip);
+        boolean anyFav = false;
+        for (Store.Lesson l : all) anyFav |= l.favorite;
+        if (anyFav || FAVORITES.equals(filter)) {
+            TextView fav = Ui.chip(this, "★ Favourites", FAVORITES.equals(filter));
+            fav.setOnClickListener(v -> select(FAVORITES));
+            chips.addView(fav);
+        }
         for (String s : subjects) {
             TextView c = Ui.chip(this, s, s.equals(filter));
             c.setOnClickListener(v -> select(s));
             c.setOnLongClickListener(v -> {
-                editSubject(s);
+                subjectMenu(s);
                 return true;
             });
             chips.addView(c);
@@ -174,13 +192,8 @@ public class MainActivity extends Activity {
     private void applyFilter() {
         shown.clear();
         for (Store.Lesson l : all) {
-            if (filter != null && !filter.equals(l.subject)) continue;
-            if (!query.isEmpty()) {
-                Locale loc = Locale.getDefault();
-                boolean hit = l.title.toLowerCase(loc).contains(query) || l.notes.toLowerCase(loc).contains(query)
-                        || l.transcript.toLowerCase(loc).contains(query) || l.subject.toLowerCase(loc).contains(query);
-                if (!hit) continue;
-            }
+            if (FAVORITES.equals(filter) ? !l.favorite : filter != null && !filter.equals(l.subject)) continue;
+            if (!query.isEmpty() && !matches(l)) continue;
             shown.add(l);
         }
         adapter.notifyDataSetChanged();
@@ -188,9 +201,50 @@ public class MainActivity extends Activity {
             empty.setText("No lessons yet.\nRecord one, or import a transcript, and Claude will write the notes.");
         } else if (!query.isEmpty()) {
             empty.setText("No lessons match \"" + query + "\".");
+        } else if (FAVORITES.equals(filter)) {
+            empty.setText("No favourites yet. Tap the star on a lesson to add it.");
         } else {
-            empty.setText("No lessons in " + filter + " yet.\nTap and hold a subject to give Claude instructions for it.");
+            empty.setText("No lessons in " + filter + " yet.\nTap and hold a subject for its flashcards and instructions.");
         }
+    }
+
+    /** Words must all appear somewhere in the lesson; "#tag" matches tags. */
+    private boolean matches(Store.Lesson l) {
+        Locale loc = Locale.getDefault();
+        String hay = (l.title + "\n" + l.subject + "\n" + l.notes + "\n" + l.transcript).toLowerCase(loc);
+        List<String> tags = l.tagList();
+        for (String word : query.split("\\s+")) {
+            if (word.isEmpty()) continue;
+            if (word.startsWith("#")) {
+                String t = word.substring(1);
+                boolean tagHit = false;
+                for (String tag : tags) tagHit |= tag.startsWith(t);
+                if (!tagHit) return false;
+            } else if (!hay.contains(word)) {
+                boolean tagHit = false;
+                for (String tag : tags) tagHit |= tag.contains(word);
+                if (!tagHit) return false;
+            }
+        }
+        return true;
+    }
+
+    /** Long-press on a subject (or All): study its flashcards, or edit its instructions. */
+    private void subjectMenu(String s) {
+        List<String> items = new ArrayList<>();
+        items.add("Study flashcards" + (s.isEmpty() ? " from every lesson" : ""));
+        if (!s.isEmpty()) {
+            items.add("Instructions for Claude");
+            items.add("Delete subject");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(s.isEmpty() ? "All lessons" : s)
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    if (which == 0) startActivity(new Intent(this, FlashcardsActivity.class).putExtra("subject", s));
+                    else if (which == 1) editSubject(s);
+                    else deleteSubject(s);
+                })
+                .show();
     }
 
     private void open(String id, boolean generate) {
@@ -275,7 +329,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(code, result, data);
         if (code != PICK_FILE || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
-        String subject = filter == null ? "" : filter;
+        String subject = filter == null || FAVORITES.equals(filter) ? "" : filter;
         Toast.makeText(this, "Reading the file…", Toast.LENGTH_SHORT).show();
         Bg.run(() -> {
             try {
@@ -301,7 +355,7 @@ public class MainActivity extends Activity {
                         Toast.makeText(this, "Nothing to make notes from.", Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    open(Store.create(this, "Imported transcript", text, 0, filter == null ? "" : filter, "import").id, true);
+                    open(Store.create(this, "Imported transcript", text, 0, filter == null || FAVORITES.equals(filter) ? "" : filter, "import").id, true);
                 })
                 .show();
     }
@@ -312,11 +366,11 @@ public class MainActivity extends Activity {
         List<Store.Lesson> candidates = new ArrayList<>();
         for (Store.Lesson l : all) {
             if (l.isMulti() || l.transcript.trim().isEmpty()) continue;
-            if (filter != null && !filter.equals(l.subject)) continue;
+            if (FAVORITES.equals(filter) ? !l.favorite : filter != null && !filter.equals(l.subject)) continue;
             candidates.add(l);
         }
         if (candidates.isEmpty()) {
-            Toast.makeText(this, filter == null ? "Record or import some lessons first." : "There are no lessons in " + filter + " yet.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, filter == null || FAVORITES.equals(filter) ? "Record or import some lessons first." : "There are no lessons in " + filter + " yet.", Toast.LENGTH_LONG).show();
             return;
         }
         String[] labels = new String[candidates.size()];
@@ -327,7 +381,7 @@ public class MainActivity extends Activity {
             checked[i] = filter != null;
         }
         new AlertDialog.Builder(this)
-                .setTitle(filter == null ? "Lessons to combine" : "Combine " + filter + " lessons")
+                .setTitle(filter == null || FAVORITES.equals(filter) ? "Lessons to combine" : "Combine " + filter + " lessons")
                 .setMultiChoiceItems(labels, checked, (d, which, on) -> checked[which] = on)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Next", (d, w) -> {
@@ -366,7 +420,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "That is too much material for one review. Choose fewer lessons, or make notes for them first.", Toast.LENGTH_LONG).show();
             return;
         }
-        String subject = subjects.size() == 1 ? subjects.iterator().next() : (filter == null ? "" : filter);
+        String subject = subjects.size() == 1 ? subjects.iterator().next() : (filter == null || FAVORITES.equals(filter) ? "" : filter);
         String title = (review ? "Exam review" : "Combined notes") + (subject.isEmpty() ? "" : ": " + subject);
         open(Store.create(this, title, sb.toString().trim(), 0, subject, review ? "review" : "combined").id, true);
     }

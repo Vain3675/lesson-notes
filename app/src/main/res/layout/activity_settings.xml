@@ -206,6 +206,15 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/battery"
+            style="@style/Link"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="-10dp"
+            android:layout_marginTop="10dp"
+            android:text="Make recording more reliable with the screen off" />
+
+        <TextView
             android:id="@+id/spent"
             style="@style/Help"
             android:layout_marginTop="16dp" />

@@ -6,6 +6,8 @@ import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 
 import java.util.regex.Matcher;
@@ -54,7 +56,14 @@ final class Highlights {
     static void apply(Context c, Spannable s) {
         for (BackgroundColorSpan x : s.getSpans(0, s.length(), BackgroundColorSpan.class)) s.removeSpan(x);
         for (StyleSpan x : s.getSpans(0, s.length(), StyleSpan.class)) s.removeSpan(x);
+        for (ForegroundColorSpan x : s.getSpans(0, s.length(), ForegroundColorSpan.class)) s.removeSpan(x);
+        for (RelativeSizeSpan x : s.getSpans(0, s.length(), RelativeSizeSpan.class)) s.removeSpan(x);
         String t = s.toString();
+        Matcher ts = Chunks.timestampPattern().matcher(t);
+        while (ts.find()) {
+            s.setSpan(new ForegroundColorSpan(c.getColor(R.color.ink_soft)), ts.start(), ts.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            s.setSpan(new RelativeSizeSpan(0.85f), ts.start(), ts.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         int hl = c.getColor(R.color.highlight);
         Matcher m = CUE.matcher(t);
         while (m.find()) {

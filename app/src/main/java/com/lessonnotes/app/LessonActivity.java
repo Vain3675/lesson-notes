@@ -22,6 +22,8 @@ public class LessonActivity extends Activity {
     private RecBar recBar;
     private String renderedNotes;
     private final Runnable onNotes = this::reload;
+    private TextView pendingBanner;
+    private android.widget.ImageButton fav;
 
     private TextView title, meta, notes, tabNotes, tabTranscript, busyText;
     private EditText transcript;
@@ -51,6 +53,17 @@ public class LessonActivity extends Activity {
         spinner = findViewById(R.id.spinner);
         busyText = findViewById(R.id.busyText);
         retry = findViewById(R.id.retry);
+        pendingBanner = findViewById(R.id.pendingBanner);
+        fav = findViewById(R.id.fav);
+        fav.setOnClickListener(v -> {
+            Store.update(this, id, l -> l.favorite = !l.favorite);
+            reload();
+        });
+        pendingBanner.setOnClickListener(v -> {
+            if (PendingJob.isRunning(id)) return;
+            saveTranscript();
+            PendingJob.start(this, id);
+        });
 
         transcript.setText(Highlights.highlight(this, lesson.transcript));
         tabTranscript.setText(lesson.isMulti() ? "Sources" : "Transcript");
@@ -92,6 +105,11 @@ public class LessonActivity extends Activity {
         if (lesson == null) return;
         recBar.resume();
         NotesJob.setListener(onNotes);
+        PendingJob.setListener(onNotes);
+        if (lesson.pendingSec > 0 && !PendingJob.isRunning(id) && PendingJob.error(id) == null
+                && Transcriber.availableEngine(this) != null) {
+            PendingJob.start(this, id);
+        }
         reload();
     }
 
@@ -101,17 +119,17 @@ public class LessonActivity extends Activity {
         if (lesson == null) return;
         recBar.pause();
         NotesJob.clearListener(onNotes);
+        PendingJob.clearListener(onNotes);
         saveTranscript();
     }
 
     /** Saves transcript edits on top of the latest saved copy so finished notes are not overwritten. */
     private void saveTranscript() {
-        if (NotesJob.isRunning(id)) return;
+        if (NotesJob.isRunning(id) || PendingJob.isRunning(id)) return;
         String edited = transcript.getText().toString();
-        Store.Lesson latest = Store.update(this, id, l -> {
-            if (!edited.equals(l.transcript)) l.transcript = edited;
-        });
-        if (latest != null) lesson = latest;
+        Store.Lesson latest = Store.load(this, id);
+        if (latest == null || edited.equals(latest.transcript)) return;
+        lesson = Store.update(this, id, l -> l.transcript = edited);
     }
 
     private void reload() {
@@ -120,13 +138,28 @@ public class LessonActivity extends Activity {
             finish();
             return;
         }
+        // Show transcript text that arrived in the background (saved audio being transcribed).
+        String shown = transcript.getText().toString();
+        if (!latest.transcript.equals(shown) && (shown.equals(lesson.transcript) || PendingJob.isRunning(id))) {
+            transcript.setText(Highlights.highlight(this, latest.transcript));
+        }
         lesson = latest;
         render();
     }
 
     private void render() {
-        title.setText(lesson.title);
+        title.setText((lesson.pinned ? "📌 " : "") + lesson.title);
         meta.setText(lesson.meta());
+        fav.setImageResource(lesson.favorite ? R.drawable.ic_star_filled : R.drawable.ic_star_outline);
+        String pendingProgress = PendingJob.progress(id);
+        String pendingError = PendingJob.error(id);
+        if (pendingProgress != null) {
+            pendingBanner.setText(pendingProgress + "\nThe notes are written when it's done.");
+        } else if (lesson.pendingSec > 0) {
+            pendingBanner.setText(Chunks.clock(lesson.pendingSec) + " of saved audio isn't transcribed yet. "
+                    + (pendingError != null ? pendingError + " " : "") + "Tap to transcribe it now.");
+        }
+        pendingBanner.setVisibility(pendingProgress != null || lesson.pendingSec > 0 ? View.VISIBLE : View.GONE);
         tabNotes.setTextColor(getColor(showTranscript ? R.color.ink_soft : R.color.ink));
         tabTranscript.setTextColor(getColor(showTranscript ? R.color.ink : R.color.ink_soft));
         tabNotes.setBackgroundResource(showTranscript ? 0 : R.drawable.segment_on);
@@ -147,7 +180,11 @@ public class LessonActivity extends Activity {
         if (overlay) {
             spinner.setVisibility(running ? View.VISIBLE : View.GONE);
             retry.setVisibility(running ? View.GONE : View.VISIBLE);
-            if (running) {
+            if (!running && lesson.notes.isEmpty() && (PendingJob.isRunning(id) || lesson.pendingSec > 0) && error == null) {
+                spinner.setVisibility(PendingJob.isRunning(id) ? View.VISIBLE : View.GONE);
+                retry.setVisibility(View.GONE);
+                busyText.setText("The notes will be written once the saved audio is transcribed.");
+            } else if (running) {
                 busyText.setText(NotesJob.stage(id));
             } else if (error != null) {
                 busyText.setText(error);
@@ -219,9 +256,14 @@ public class LessonActivity extends Activity {
 
     private void moreMenu() {
         new AlertDialog.Builder(this)
-                .setItems(new String[]{"Rename", "Change subject", "Delete lesson"}, (d, which) -> {
-                    if (which == 0) rename();
-                    else if (which == 1) chooseSubject();
+                .setItems(new String[]{lesson.pinned ? "Unpin from the top" : "Pin to the top", "Edit tags", "Rename",
+                        "Change subject", "Delete lesson"}, (d, which) -> {
+                    if (which == 0) {
+                        Store.update(this, id, l -> l.pinned = !l.pinned);
+                        reload();
+                    } else if (which == 1) editTags();
+                    else if (which == 2) rename();
+                    else if (which == 3) chooseSubject();
                     else confirmDelete();
                 })
                 .show();
@@ -251,6 +293,25 @@ public class LessonActivity extends Activity {
                     } else {
                         setSubject(which == 0 ? "" : items.get(which));
                     }
+                })
+                .show();
+    }
+
+    private void editTags() {
+        EditText input = Ui.field(this, "e.g. midterm, chapter 4, review", false);
+        input.setText(String.join(", ", lesson.tagList()));
+        new AlertDialog.Builder(this)
+                .setTitle("Tags")
+                .setView(Ui.form(this, input, Ui.note(this, "Separate tags with commas. Search #tag on the lesson list to find them.")))
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (d, w) -> {
+                    List<String> tags = new ArrayList<>();
+                    for (String t : input.getText().toString().split(",")) {
+                        String tag = t.trim().replace("#", "").replaceAll("\\s+", "-").toLowerCase(java.util.Locale.getDefault());
+                        if (!tag.isEmpty() && !tags.contains(tag)) tags.add(tag);
+                    }
+                    Store.update(this, id, l -> l.setTags(tags));
+                    reload();
                 })
                 .show();
     }

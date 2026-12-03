@@ -47,7 +47,18 @@ public class SettingsActivity extends Activity {
         model.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Prefs.MODEL_NAMES));
         style.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Prefs.STYLES));
         engine.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, ENGINE_NAMES));
-        whisperModel.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, WhisperLocal.SIZE_NAMES));
+        String[] sizeNames = WhisperLocal.SIZE_NAMES.clone();
+        int rec = Arrays.asList(WhisperLocal.SIZES).indexOf(Device.recommendedModel(this));
+        if (rec >= 0) sizeNames[rec] += " (recommended for this phone)";
+        whisperModel.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, sizeNames));
+        findViewById(R.id.battery).setOnClickListener(v -> {
+            try {
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                Toast.makeText(this, "Find Lesson Notes and choose \"Don't optimise\" or \"Unrestricted\".", Toast.LENGTH_LONG).show();
+            } catch (RuntimeException e) {
+                Toast.makeText(this, "Open your phone's battery settings and set Lesson Notes to Unrestricted.", Toast.LENGTH_LONG).show();
+            }
+        });
 
         int custom = Prefs.MODEL_IDS.length;
         apiKey.setText(Prefs.apiKey(this));
@@ -154,12 +165,14 @@ public class SettingsActivity extends Activity {
             return;
         }
         downloadButton.setVisibility(View.VISIBLE);
+        String ram = "This phone has " + Math.round(Device.totalRamMb(this) / 1024.0) + " GB of memory and "
+                + Device.bigCores() + " fast cores.";
         if (WhisperLocal.modelReady(this)) {
-            modelStatus.setText("✓ Downloaded and ready.");
+            modelStatus.setText("✓ Downloaded and ready. " + ram);
             downloadButton.setText("Download again");
         } else {
             modelStatus.setText("Not downloaded yet. It's a one-time " + WhisperLocal.sizeMb(this) + " MB download; Wi-Fi is best. "
-                    + "You can also download it when you first record.");
+                    + "You can also download it when you first record. " + ram);
             downloadButton.setText("Download model (" + WhisperLocal.sizeMb(this) + " MB)");
         }
     }

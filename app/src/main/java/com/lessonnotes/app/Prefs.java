@@ -22,7 +22,8 @@ import javax.crypto.spec.GCMParameterSpec;
 final class Prefs {
     static final String[] MODEL_NAMES = {"Claude Sonnet 5.5 (balanced)", "Claude Opus 5.5 (most thorough)", "Claude Haiku 5.5 (fastest, cheapest)", "Other model ID"};
     static final String[] MODEL_IDS = {"claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"};
-    static final String[] STYLES = {"Detailed notes", "Short summary", "Study guide", "Cornell notes"};
+    static final String[] STYLES = {"Detailed notes", "Short summary", "Study guide", "Cornell notes", "Exam prep",
+            "Lecture outline", "Key terms & formulas"};
 
     private static final String ALIAS = "lesson_notes_api_key";
 
@@ -43,6 +44,18 @@ final class Prefs {
 
     static String language(Context c) { return sp(c).getString("language", ""); }
     static void setLanguage(Context c, String v) { sp(c).edit().putString("language", v).apply(); }
+
+    static org.json.JSONObject quizSettings(Context c) {
+        try {
+            return new org.json.JSONObject(sp(c).getString("quiz", "{}"));
+        } catch (Exception e) {
+            return new org.json.JSONObject();
+        }
+    }
+    static void setQuizSettings(Context c, org.json.JSONObject o) { sp(c).edit().putString("quiz", o.toString()).apply(); }
+
+    static boolean mutedByApp(Context c) { return sp(c).getBoolean("mutedByApp", false); }
+    static void setMutedByApp(Context c, boolean v) { sp(c).edit().putBoolean("mutedByApp", v).apply(); }
 
     static boolean consentShown(Context c) { return sp(c).getBoolean("consent", false); }
     static void setConsentShown(Context c) { sp(c).edit().putBoolean("consent", true).apply(); }
@@ -112,7 +125,11 @@ final class Prefs {
     }
     static void setEngine(Context c, String e) { sp(c).edit().putString("engine", e).apply(); }
 
-    static String whisperModel(Context c) { return sp(c).getString("whisperModel", "base"); }
+    /** Whisper model size; defaults to what suits this phone (downloads still need the user's go-ahead). */
+    static String whisperModel(Context c) {
+        String m = sp(c).getString("whisperModel", null);
+        return m != null ? m : Device.recommendedModel(c);
+    }
     static void setWhisperModel(Context c, String m) { sp(c).edit().putString("whisperModel", m).apply(); }
 
     static boolean hasGroqKey(Context c) { return sp(c).contains("groq"); }

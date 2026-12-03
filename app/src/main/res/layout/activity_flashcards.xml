@@ -5,6 +5,7 @@
     android:orientation="vertical"
     android:paddingLeft="20dp"
     android:paddingRight="20dp">
+
     <TextView android:id="@+id/recBar" style="@style/RecBar" />
 
     <LinearLayout style="@style/TopBar">
@@ -23,6 +24,7 @@
             android:paddingLeft="4dp">
 
             <TextView
+                android:id="@+id/deckTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-medium"
@@ -41,16 +43,23 @@
         </LinearLayout>
 
         <ImageButton
-            android:id="@+id/shuffle"
+            android:id="@+id/starBtn"
             style="@style/IconButton"
-            android:contentDescription="Shuffle"
-            android:src="@drawable/ic_shuffle" />
+            android:contentDescription="Star this card"
+            android:src="@drawable/ic_star_outline"
+            android:tint="#E8A400" />
 
         <ImageButton
-            android:id="@+id/newCards"
+            android:id="@+id/editBtn"
             style="@style/IconButton"
-            android:contentDescription="New cards"
-            android:src="@drawable/ic_refresh" />
+            android:contentDescription="Edit this card"
+            android:src="@drawable/ic_edit" />
+
+        <ImageButton
+            android:id="@+id/moreBtn"
+            style="@style/IconButton"
+            android:contentDescription="More options"
+            android:src="@drawable/ic_more" />
     </LinearLayout>
 
     <FrameLayout
@@ -111,6 +120,7 @@
                     android:textSize="21sp" />
 
                 <TextView
+                    android:id="@+id/hint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="bottom|center_horizontal"
@@ -119,28 +129,26 @@
                     android:textSize="12sp" />
             </FrameLayout>
 
+            <Button
+                android:id="@+id/showAnswer"
+                style="@style/PrimaryButton"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="18dp"
+                android:text="Show answer" />
+
             <LinearLayout
+                android:id="@+id/rateRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:layout_marginBottom="18dp"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:visibility="gone">
 
-                <Button
-                    android:id="@+id/prev"
-                    style="@style/SecondaryButton"
-                    android:layout_width="0dp"
-                    android:layout_marginRight="6dp"
-                    android:layout_weight="1"
-                    android:text="Previous" />
-
-                <Button
-                    android:id="@+id/next"
-                    style="@style/PrimaryButton"
-                    android:layout_width="0dp"
-                    android:layout_marginLeft="6dp"
-                    android:layout_weight="1"
-                    android:text="Next" />
+                <Button android:id="@+id/again" style="@style/SecondaryButton" android:layout_width="0dp" android:layout_height="60dp" android:layout_marginRight="6dp" android:layout_weight="1" android:textSize="14sp" />
+                <Button android:id="@+id/hard" style="@style/SecondaryButton" android:layout_width="0dp" android:layout_height="60dp" android:layout_marginRight="6dp" android:layout_weight="1" android:textSize="14sp" />
+                <Button android:id="@+id/good" style="@style/PrimaryButton" android:layout_width="0dp" android:layout_height="60dp" android:layout_marginRight="6dp" android:layout_weight="1" android:textSize="14sp" />
+                <Button android:id="@+id/easy" style="@style/SecondaryButton" android:layout_width="0dp" android:layout_height="60dp" android:layout_weight="1" android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -176,6 +184,15 @@
                 android:paddingLeft="28dp"
                 android:paddingRight="28dp"
                 android:text="Try again" />
+
+            <Button
+                android:id="@+id/retry2"
+                style="@style/SecondaryButton"
+                android:layout_width="wrap_content"
+                android:layout_marginTop="10dp"
+                android:paddingLeft="28dp"
+                android:paddingRight="28dp"
+                android:visibility="gone" />
         </LinearLayout>
     </FrameLayout>
 </LinearLayout>

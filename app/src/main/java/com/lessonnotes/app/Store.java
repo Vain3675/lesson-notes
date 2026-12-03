@@ -32,6 +32,28 @@ final class Store {
         String cards = "";
         String chat = "";
         int quizBest = -1;
+        /** Past quiz results, JSON array of {t, score, total, mode}. */
+        String quizHistory = "";
+        /** Seconds of saved audio still waiting to be transcribed (see PendingJob). */
+        int pendingSec;
+        boolean pinned;
+        boolean favorite;
+        /** Tags as a JSON array string. */
+        String tags = "";
+
+        java.util.List<String> tagList() {
+            java.util.List<String> out = new ArrayList<>();
+            try {
+                org.json.JSONArray a = new org.json.JSONArray(tags.isEmpty() ? "[]" : tags);
+                for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+            } catch (Exception ignored) {
+            }
+            return out;
+        }
+
+        void setTags(java.util.List<String> list) {
+            tags = list.isEmpty() ? "" : new org.json.JSONArray(list).toString();
+        }
 
         boolean isReview() { return "review".equals(kind); }
         /** Built from several lessons rather than one recording. */
@@ -49,6 +71,7 @@ final class Store {
             sb.append(DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date(createdAt)));
             if (durationSec > 0) sb.append("  ·  ").append(Math.max(1, Math.round(durationSec / 60f))).append(" min");
             if (costUsd > 0) sb.append("  ·  ").append(Ui.money(costUsd));
+            for (String t : tagList()) sb.append("  #").append(t);
             return sb.toString();
         }
 
@@ -59,7 +82,7 @@ final class Store {
             for (String raw : src.split("\n")) {
                 String line = raw.trim();
                 if (line.isEmpty() || line.startsWith("#") || line.startsWith("---")) continue;
-                line = line.replaceAll("^[-*•]\\s+|^\\d+[.)]\\s+", "").replace("**", "").replace("==", "")
+                line = Chunks.stripTimestamps(line).replaceAll("^[-*•>]\\s+|^\\d+[.)]\\s+", "").replace("**", "").replace("==", "")
                         .replace(LiveTranscribeService.MARK, "★").trim();
                 if (line.isEmpty()) continue;
                 if (sb.length() > 0) sb.append(' ');
@@ -125,6 +148,11 @@ final class Store {
             o.put("cards", l.cards);
             o.put("chat", l.chat);
             o.put("quizBest", l.quizBest);
+            o.put("quizHistory", l.quizHistory);
+            o.put("pendingSec", l.pendingSec);
+            o.put("pinned", l.pinned);
+            o.put("favorite", l.favorite);
+            o.put("tags", l.tags);
             File tmp = new File(dir(c), l.id + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 out.write(o.toString().getBytes(StandardCharsets.UTF_8));
@@ -162,12 +190,21 @@ final class Store {
                 if (l != null) out.add(l);
             }
         }
-        out.sort((a, b) -> Long.compare(b.createdAt, a.createdAt));
+        out.sort((a, b) -> a.pinned != b.pinned ? (a.pinned ? -1 : 1) : Long.compare(b.createdAt, a.createdAt));
         return out;
     }
 
     static synchronized void delete(Context c, String id) {
         new File(dir(c), id + ".json").delete();
+        File pending = pendingDir(c, id);
+        File[] files = pending.listFiles();
+        if (files != null) for (File f : files) f.delete();
+        pending.delete();
+    }
+
+    /** Folder holding a lesson's saved audio that still needs transcribing. */
+    static File pendingDir(Context c, String id) {
+        return new File(new File(c.getApplicationContext().getFilesDir(), "pending"), id);
     }
 
     private static Lesson read(File f) {
@@ -187,6 +224,11 @@ final class Store {
             l.cards = o.optString("cards");
             l.chat = o.optString("chat");
             l.quizBest = o.optInt("quizBest", -1);
+            l.quizHistory = o.optString("quizHistory");
+            l.pendingSec = o.optInt("pendingSec");
+            l.pinned = o.optBoolean("pinned");
+            l.favorite = o.optBoolean("favorite");
+            l.tags = o.optString("tags");
             return l;
         } catch (Exception e) {
             return null;

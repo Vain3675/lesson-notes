@@ -36,6 +36,7 @@ public class RecordActivity extends Activity {
     private String subject;
     private long startRequestedAt;
     private boolean stopRequested;
+    private boolean lowStorageAccepted;
     private int shownLength = -1;
     private ObjectAnimator blink;
     private final Runnable onChange = this::refresh;
@@ -92,7 +93,7 @@ public class RecordActivity extends Activity {
         findViewById(R.id.mark).setOnClickListener(v -> LiveTranscribeService.markImportant());
         catchUpView.setOnClickListener(v -> catchUp());
         subjectView.setOnClickListener(v -> chooseSubject());
-        saveNow.setOnClickListener(v -> LiveTranscribeService.abandonPending());
+        saveNow.setOnClickListener(v -> LiveTranscribeService.finishLater());
         findViewById(R.id.back).setOnClickListener(v -> openLessons());
         discardView.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setMessage("Discard this recording? Its transcript will be deleted.")
@@ -161,7 +162,7 @@ public class RecordActivity extends Activity {
         mainLabel.setText(finishing ? "Saving…" : running ? "Stop" : "Start");
         pauseButton.setImageResource(paused ? R.drawable.ic_play : R.drawable.ic_pause);
         pauseLabel.setText(paused ? "Resume" : "Pause");
-        saveNow.setVisibility(finishing && LiveTranscribeService.stalled() ? View.VISIBLE : View.GONE);
+        saveNow.setVisibility(finishing && LiveTranscribeService.pendingParts() > 0 ? View.VISIBLE : View.GONE);
 
         stateDot.setVisibility(live ? View.VISIBLE : View.GONE);
         if (live && !blink.isRunning()) blink.start();
@@ -172,9 +173,11 @@ public class RecordActivity extends Activity {
         if (running) {
             String s = LiveTranscribeService.status();
             int parts = LiveTranscribeService.pendingParts();
-            if (LiveTranscribeService.usesChunks() && !finishing && !LiveTranscribeService.stalled() && parts > 0) {
-                s = parts <= 1 ? "Transcribing the last 30 seconds…"
-                        : (LiveTranscribeService.onPhoneWhisper() ? "Your phone is catching up: " : "Transcribing: ") + parts + " parts waiting…";
+            if (LiveTranscribeService.usesChunks() && !finishing && !paused && !LiveTranscribeService.stalled()
+                    && !LiveTranscribeService.silenced() && parts > 1) {
+                int eta = LiveTranscribeService.etaSeconds();
+                s = (LiveTranscribeService.onPhoneWhisper() ? "Your phone is catching up" : "Transcribing")
+                        + (eta > 0 ? ": about " + (eta < 60 ? eta + " seconds" : (eta + 59) / 60 + " min") + " behind" : "…");
             }
             statusView.setText(s);
         } else if (startRequestedAt != 0) {
@@ -279,7 +282,24 @@ public class RecordActivity extends Activity {
                     .show();
             return;
         }
-        if (Draft.recover(this) != null) Toast.makeText(this, "An interrupted recording was saved to your lessons.", Toast.LENGTH_LONG).show();
+        if (!Prefs.ENGINE_PHONE.equals(engine) && !lowStorageAccepted) {
+            long free = Device.freeStorageMb(this);
+            if (free < 150) {
+                String chosen = engine;
+                new AlertDialog.Builder(this)
+                        .setTitle("Low storage")
+                        .setMessage("Your phone has only " + free + " MB free. Audio is saved while it's transcribed, and recording "
+                                + "pauses itself if storage runs out. Free some space if you can.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Record anyway", (d, w) -> {
+                            lowStorageAccepted = true;
+                            begin(chosen);
+                        })
+                        .show();
+                return;
+            }
+        }
+        if (Draft.recover(this) != null) Toast.makeText(this, "A recording that was interrupted has been saved to your lessons.", Toast.LENGTH_LONG).show();
         Prefs.setLastSubject(this, subject);
         shownLength = -1;
         transcriptView.setText("");
@@ -406,7 +426,8 @@ public class RecordActivity extends Activity {
 
     private void catchUp() {
         if (!Ui.requireKey(this)) return;
-        String all = (LiveTranscribeService.text() + " " + LiveTranscribeService.partialText()).replace(LiveTranscribeService.MARK, "").trim();
+        String all = Chunks.stripTimestamps(LiveTranscribeService.text() + " " + LiveTranscribeService.partialText())
+                .replace(LiveTranscribeService.MARK, "").trim();
         String[] words = all.isEmpty() ? new String[0] : all.split("\\s+");
         if (words.length < 30) {
             Toast.makeText(this, LiveTranscribeService.usesChunks()

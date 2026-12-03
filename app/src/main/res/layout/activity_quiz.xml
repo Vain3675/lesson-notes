@@ -118,52 +118,79 @@
             </LinearLayout>
         </ScrollView>
 
-        <LinearLayout
+        <ScrollView
             android:id="@+id/done"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center"
-            android:orientation="vertical"
             android:visibility="gone">
 
-            <TextView
-                android:id="@+id/score"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-light"
-                android:textColor="@color/ink"
-                android:textSize="64sp" />
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingTop="24dp"
+                android:paddingBottom="24dp">
 
-            <TextView
-                android:id="@+id/scoreText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:textColor="@color/ink"
-                android:textSize="17sp" />
+                <TextView
+                    android:id="@+id/score"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-light"
+                    android:textColor="@color/ink"
+                    android:textSize="64sp" />
 
-            <TextView
-                android:id="@+id/best"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textColor="@color/ink_soft"
-                android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/scoreText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:textColor="@color/ink"
+                    android:textSize="17sp" />
 
-            <Button
-                android:id="@+id/retake"
-                style="@style/PrimaryButton"
-                android:layout_marginTop="32dp"
-                android:text="Retake quiz" />
+                <TextView
+                    android:id="@+id/best"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="@color/ink_soft"
+                    android:textSize="14sp" />
 
-            <Button
-                android:id="@+id/newQs"
-                style="@style/SecondaryButton"
-                android:layout_marginTop="10dp"
-                android:text="New questions" />
-        </LinearLayout>
+                <Button
+                    android:id="@+id/retryWrong"
+                    style="@style/PrimaryButton"
+                    android:layout_marginTop="24dp"
+                    android:text="Retry the ones I missed" />
+
+                <Button
+                    android:id="@+id/retake"
+                    style="@style/SecondaryButton"
+                    android:layout_marginTop="10dp"
+                    android:text="Retake the whole quiz" />
+
+                <Button
+                    android:id="@+id/newQs"
+                    style="@style/SecondaryButton"
+                    android:layout_marginTop="10dp"
+                    android:text="New quiz…" />
+
+                <TextView
+                    android:id="@+id/review"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="22dp"
+                    android:background="@drawable/card"
+                    android:lineSpacingExtra="4dp"
+                    android:padding="18dp"
+                    android:textColor="@color/ink"
+                    android:textSize="15sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </ScrollView>
 
         <LinearLayout
             android:id="@+id/busy"
